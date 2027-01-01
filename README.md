@@ -6,6 +6,12 @@ Opening either panel pauses the current session. Speed and volume can change wit
 
 Start with a ten-trial 1-back round. For each comparison, picture the transfer and decide mentally whether both descriptions can hold. Review the energy balance during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed in Physics under Customise → N-back & premises. Practice generates new transfers.
 
+## Online Physics levels
+
+Under **Subject → Physics level**, select a published level. The playing screen shows the Physics level separately from the N-back distance. Switching levels ends the current session and starts a new chain on Play. An unavailable level leaves the existing selection and paused trial intact.
+
+Level 1 remains local in `physics.js`. Later topics come from [A-levels-physics-levels](https://github.com/dream-unity/A-levels-physics-levels). Opening Subject reads only its small catalogue. Only choosing or restoring an extra level imports its generator. The website serves both repositories from the same origin. See the levels repository for the release procedure. The standalone HTML, ZIP and Android packages keep their built-in subjects and do not request online levels.
+
 ## Controls and logic
 
 - N sets memory distance, from 1 through 20. Shared letters independently set how many device identities must be integrated. Even a single device carries two quantities.

@@ -43,6 +43,59 @@ const original=require('../guided.js');
   }),selector+' must be visible and reachable without scrolling');
   try{
     if(kind==='web'){
+      // Serve synthetic levels only inside this isolated test browser.
+      // No extension may be downloaded by opening the panel or playing Level 1.
+      page=await browser.newPage({viewport:{width:360,height:700}});
+      page.setDefaultTimeout(10000);
+      page.on('pageerror',e=>errors.push(e.message));
+      const paths=[];
+      await page.route('**/a-levels-physics-levels/**',route=>{
+        const path=new URL(route.request().url()).pathname.split('/').slice(2).join('/');
+        paths.push(path);
+        if(path==='catalogue.json')return route.fulfill({json:{schema:1,levels:[
+          {level:3,title:'Missing',revision:1},{level:2,title:'Test only',revision:1},
+          {level:1,title:'Cannot replace the original',revision:1}
+        ]}});
+        if(path!=='levels/2/v1.js')return route.fulfill({status:404,body:''});
+        return route.fulfill({contentType:'text/javascript',body:`
+          export default {level:2,tip:'Test tip',pattern:Physics.pattern,next(options){
+            const p=Physics.next(options);
+            p.clauses[0]='Fixture '+p.clauses[0];
+            p.speech=p.text=p.clauses.join(' ');
+            return p;
+          }};`});
+      });
+      await page.addInitScript(()=>{
+        const key='poi.a-levels.relational.v1';
+        if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({settings:{voice:'off',guided:true}}));
+      });
+      await page.goto('http://127.0.0.1:8198/',{waitUntil:'domcontentloaded'});
+      await home();
+      await click('#start');assert.equal(await checkTrial(),original[0].text);
+      assert.deepEqual(paths,[]);
+      await click('#subject-button');await fit();
+      await page.waitForSelector('#physics-level option[value="3"]',{state:'attached'});
+      assert.deepEqual(paths,['catalogue.json']);
+      assert.deepEqual(await page.locator('#physics-level option').evaluateAll(opts=>opts.map(o=>o.value)),['1','2','3']);
+      await page.selectOption('#physics-level','2');await home();
+      assert.deepEqual(paths,['catalogue.json','levels/2/v1.js']);
+      await page.reload({waitUntil:'domcontentloaded'});await home();
+      assert.equal(await page.innerText('#level-name'),'Level 2');
+      await click('#customise-button');
+      assert.equal(await page.isVisible('#guided-option'),false);
+      assert.equal(await page.textContent('#subject-tip'),'Test tip');
+      await click('#close-options');await click('#start');
+      const initial=await checkTrial();assert.match(initial,/^Fixture /);
+      await click('#subject-button');
+      await page.selectOption('#physics-level','3');
+      await page.waitForSelector('#level-status:has-text("could not load")');
+      await click('#subject-button');await click('#start');assert.equal(await checkTrial(),initial);
+      await click('[data-do=advance]');
+      await page.waitForSelector('.trial-caption:has-text("Compare with trial 1.")');
+      await click('#subject-button');await page.selectOption('#physics-level','1');await home();
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('poi.a-levels.relational.v1')).log[0].level),2);
+      await click('#start');assert.equal(await checkTrial(),original[0].text);
+      await page.close();
       // Simulate the first tap before startup is complete. Keep the large
       // recordings on hold even longer, through settings changes and Play.
       page=await browser.newPage({viewport:{width:1024,height:551}});

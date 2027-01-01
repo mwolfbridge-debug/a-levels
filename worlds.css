@@ -360,6 +360,11 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 #app:not([data-view=home]) #launch::before{content:'';background:inherit;position:absolute;inset:0 -7vw;z-index:-1;max-width:100vw;left:50%;width:100vw;transform:translateX(-50%)}
 #subjects,#setup,#done,#playing{margin:14px auto 0;max-width:100%;scroll-margin-top:150px}
 #subjects{max-width:560px}
+#physics-choice{margin-top:20px;min-width:0}
+#physics-level{width:100%;min-height:48px;text-overflow:ellipsis}
+#level-status:empty{display:none}
+#level-status{margin-top:5px;color:var(--muted)}
+.selection{flex-wrap:wrap}
 .subject-grid{display:grid;gap:10px;grid-template-columns:1fr 1fr}
 #app .subject-grid button{justify-content:flex-start;padding:16px 14px;min-height:72px}
 .subject-grid svg{width:27px;height:27px}

@@ -26,6 +26,120 @@ const subjects={
   chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
 };
 let subject='physics',view='home',demoSubject;
+// The site publishes these modules separately. Level 1 and offline play
+// never wait for the catalogue. Only a selection imports executable code.
+const picker=$('physics-level'),levelStatus=$('level-status');
+const onlineLevels=!window.PHYSICS_FILES&&/^https?:$/.test(window.location?.protocol);
+const levelsRoot='/a-levels-physics-levels/';
+let level=1,pack=null,restoreLevel=1,requestId=0,loadingLevel=0,catalogue,standardSound,topicVoice;
+function withLimit(promise){
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Error('Level request timed out')),12000);
+  })]).finally(()=>clearTimeout(timer));
+}
+async function readCatalogue(){
+  const response=await fetch(levelsRoot+'catalogue.json',{cache:'no-cache',mode:'same-origin'});
+  if(!response.ok)throw Error('Cannot load Physics catalogue');
+  const data=await response.json();
+  if(data?.schema!==1||!Array.isArray(data.levels))throw Error('Invalid catalogue');
+  const levels=new Map();
+  for(const row of data.levels){
+    const {level:id,title,revision}=row||{};
+    if(!Number.isSafeInteger(id)||id<2||!Number.isSafeInteger(revision)||revision<1||
+       typeof title!=='string'||!title.trim()||title.length>80||levels.has(id))continue;
+    levels.set(id,{level:id,title:title.trim(),revision});
+  }
+  return [...levels.values()].sort((a,b)=>a.level-b.level);
+}
+function getCatalogue(){
+  if(!catalogue)catalogue=withLimit(readCatalogue()).catch(error=>{catalogue=null;throw error});
+  return catalogue;
+}
+function reflectLevel(){
+  if(subject==='physics')picker.value=String(level);
+  else{
+    if(!picker.querySelector('option[value=""]')){
+      const placeholder=new Option('Choose a Physics level','');
+      placeholder.disabled=true;
+      picker.prepend(placeholder);
+    }
+    picker.value='';
+  }
+}
+async function showLevels(){
+  reflectLevel();
+  if(!onlineLevels){
+    levelStatus.textContent='Additional Physics levels require the online game.';
+    return;
+  }
+  if(loadingLevel)return;
+  levelStatus.textContent='Checking for more levels…';
+  try{
+    const levels=await getCatalogue();
+    if(loadingLevel||view!=='subjects')return;
+    picker.replaceChildren(new Option('Level 1 · Conservation of energy','1'),
+      ...levels.map(row=>new Option('Level '+row.level+' · '+row.title,row.level)));
+    reflectLevel();
+    levelStatus.textContent=levels.length?'':'Level 1 is the only published Physics level.';
+  }catch{
+    if(!loadingLevel)levelStatus.textContent='Additional levels unavailable. Reopen Subject to retry.';
+  }
+}
+function cancelLevel(){
+  requestId++;
+  loadingLevel=0;
+  picker.disabled=false;
+  reflectLevel();
+  $('start').disabled=false;
+  $('opening').hidden=true;
+}
+async function loadLevel(id,restoring=false){
+  if(id===1){chooseSubject('physics',1);return}
+  const token=++requestId;
+  loadingLevel=id;
+  picker.disabled=true;
+  $('start').disabled=true;
+  const status=restoring?$('opening'):levelStatus;
+  status.hidden=false;
+  status.textContent='Loading Physics Level '+id+'…';
+  let prepared;
+  try{
+    const row=(await getCatalogue()).find(item=>item.level===id);
+    if(token!==requestId)return;
+    if(!row)throw Error('Level is no longer listed');
+    // Both path components are validated positive integers, never arbitrary URLs.
+    const module=await withLimit(import(levelsRoot+'levels/'+id+'/v'+row.revision+'.js'));
+    if(token!==requestId)return;
+    prepared=game.preparePhysics(id,module.default);
+  }catch{
+    if(token!==requestId)return;
+    cancelLevel();
+    const message='Physics Level '+id+' could not load. Your current level is still available.';
+    if(restoring)notice(message,6000);
+    else levelStatus.textContent=message;
+    return;
+  }
+  chooseSubject('physics',id,prepared,restoring);
+}
+picker.addEventListener('change',()=>loadLevel(Number(picker.value)));
+// Unrecorded topics can use new vocabulary without replacing the Level 1
+// voice bank or overwriting the listener's stereo and narration preferences.
+function setTopicSound(){
+  const deviceOnly=pack&&pack.engine.recorded!==true;
+  if(deviceOnly&&!standardSound){
+    standardSound={voice:$('voice').value,stereo:$('stereo').checked};
+    $('stereo').checked=false;
+    $('voice').value=topicVoice||($('voice').value==='off'?'off':'device');
+  }else if(!deviceOnly&&standardSound){
+    $('voice').value=standardSound.voice;
+    $('stereo').checked=standardSound.stereo;
+    standardSound=null;
+  }
+  $('voice').options[0].disabled=!!deviceOnly;
+  $('stereo-option').hidden=!!deviceOnly;
+  $('level-audio').hidden=!deviceOnly;
+}
 const hasSubject=name=>Object.prototype.hasOwnProperty.call(subjects,name);
 const groups=Array.from($('options').querySelectorAll('details.setting:not(#how)'));
 function updateExpansion(){
@@ -51,6 +165,7 @@ function launcher(s=settings()){
   const changed=needsRestart(s);
   const name=subjects[subject].name;
   $('subject-name').textContent=name;
+  $('level-name').textContent='Level '+level;
   $('n-summary').textContent=s.n+'-back';
   $('subject-message').hidden=!run;
   $('edit-message').hidden=!run;
@@ -62,14 +177,16 @@ function launcher(s=settings()){
   for(const b of $('subjects').querySelectorAll('[data-subject]')){
     b.setAttribute('aria-pressed',String(subject===b.dataset.subject));
   }
-  $('guided-option').hidden=subject!=='physics';
-  if(demoSubject!==subject){
-    demoSubject=subject;
+  $('guided-option').hidden=subject!=='physics'||level!==1;
+  if(demoSubject!==subject+level){
+    demoSubject=subject+level;
     showDemos();
   }
 }
 function showScreen(next){
+  if(loadingLevel)cancelLevel();
   view=next;
+  if(next==='subjects')showLevels();
   $('app').dataset.view=next;
   for(const id of ['subjects','setup','playing','done'])$(id).hidden=next!==id;
   $('subject-button').setAttribute('aria-expanded',String(next==='subjects'));
@@ -92,14 +209,21 @@ function showPanel(next){
     historyView();
   }
 }
-function chooseSubject(chosen){
+function chooseSubject(chosen,nextLevel=chosen===subject?level:1,nextPack=null,restoring=false){
   if(!hasSubject(chosen))return;
-  if(chosen!==subject){
+  cancelLevel();
+  if(chosen!==subject||level!==nextLevel){
     if(run)end(true);
     $('done').replaceChildren();
     subject=chosen;
+    level=nextLevel;
+    pack=nextPack;
+    game.setPhysics(pack);
+    setTopicSound();
     warm=null;
+    $('feedback').textContent='';
     refresh();save();
+    if(restoring)return;
   }
   showScreen(run?'playing':'home');
   $('subject-button').focus({preventScroll:true});
@@ -125,6 +249,7 @@ function finishOptions(){
   if(saved)notice('Settings saved');
 }
 function playOrPause(flow=false){
+  if(loadingLevel)return;
   if(run&&!run.paused){pause();return}
   if(!validOptions())return;
   const s=settings();
@@ -310,6 +435,8 @@ function restore(){
   // Migrate once and keep any subsequent choice, including a return to Heart.
   if(!p.cueDefault&&p.guide==='heart')p.guide=defaults.guide;
   subject=hasSubject(p.subject)?p.subject:'physics';
+  if(onlineLevels&&subject==='physics'&&Number.isSafeInteger(p.level)&&p.level>1)restoreLevel=p.level;
+  topicVoice=['device','off'].includes(p.topicVoice)?p.topicVoice:null;
   palacePrefs=p.numbers||null;
   log=Array.isArray(stored.log)?stored.log:[];
   for(const [id,fallback] of Object.entries(defaults)){
@@ -341,7 +468,8 @@ function settings(){
       (el.value!==''&&el.validity.valid?+el.value:fallback):el.value;
   }
   s.subject=subject;
-  if(subject!=='physics')s.guided=false;
+  s.level=level;
+  if(subject!=='physics'||level!==1)s.guided=false;
   s.premiseRate=premiseSpeeds[modeFor(s.stereo)];
   if(s.stereo)s.voice='recorded';
   if(s.palaceNumbers&&numberKit)s.numbers=numberKit.game.normaliseSettings(readNumbers());
@@ -352,14 +480,14 @@ function settings(){
 }
 let warm=null,warmTimer,saveTimer;
 function planKey(s){
-  return JSON.stringify([s.subject,s.guided,s.stereo,s.n,s.trialsPerRound,s.carry,s.count,s.links,s.probability,s.prefix,s.suffix,s.mode,s.key]);
+  return JSON.stringify([s.subject,s.level,s.guided,s.stereo,s.n,s.trialsPerRound,s.carry,s.count,s.links,s.probability,s.prefix,s.suffix,s.mode,s.key]);
 }
 // Fetch only the first playable prompt once settings have settled. Speech
 // playback and context unlock still happen inside the user's tap.
 function warmFirst(){
   clearTimeout(warmTimer);
   warmTimer=setTimeout(()=>{
-    if(run||previewing)return;
+    if(run||previewing||loadingLevel)return;
     const s=settings();
     if(s.voice!=='recorded')return;
     const key=planKey(s);
@@ -386,13 +514,16 @@ function save(){clearTimeout(saveTimer);
   // An omitted count follows N. An explicit count stays fixed across level changes.
   const prefs=settings();
   prefs.guided=$('guided').checked;
-  if(prefs.subject==='physics'&&prefs.guided)Object.assign(prefs,{n:+$('n').value,count:+$('count').value,links:$('links').value,
+  if(prefs.subject==='physics'&&level===1&&prefs.guided)Object.assign(prefs,{n:+$('n').value,count:+$('count').value,links:$('links').value,
     trialsPerRound:customTrials,probability:+$('probability').value,carry:$('carry').checked});
   prefs.premiseSpeeds={...premiseSpeeds};
   prefs.mediaRouteVersion=2;
   prefs.cueDefault=defaults.guide;
   if(customTrials===null)delete prefs.trialsPerRound;
   prefs.voice=$('voice').value;
+  if(standardSound)Object.assign(prefs,standardSound);
+  if(topicVoice)prefs.topicVoice=topicVoice;
+  if(loadingLevel&&view==='home')prefs.level=loadingLevel;
   if(numberKit)palacePrefs=readNumbers();
   if(palacePrefs)prefs.numbers=palacePrefs;
   try{localStorage.setItem(storeKey,JSON.stringify({settings:prefs,log,lastVolume}));return true}
@@ -461,15 +592,15 @@ function volume(){
   }
 }
 function showDemos(){
-  const demoLines=game.stereoRows(game.headphoneDemo(null,subject).trial)[0];
+  const demoLines=game.stereoRows(game.headphoneDemo(null,subject,level).trial)[0];
 $('sound-solos').innerHTML=demoLines.map((text,i)=>
   '<button type="button" data-lane="'+i+'" aria-label="Hear '+game.positions[i].toLowerCase()+' only. '+escape(voiceNames[i])+'. '+escape(text)+'"><span>'+
   '<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1 1L10 6L1 11Z" fill="currentColor"/></svg>'+
   game.positions[i]+'</span><small>'+escape(voiceNames[i])+'</small><b>'+escape(text)+'</b></button>').join('');
-$('comparison').innerHTML=[0,1].map(i=>game.example(i,false,subject).trial.premises[0]).map((p,i)=>
+$('comparison').innerHTML=[0,1].map(i=>game.example(i,false,subject,level).trial.premises[0]).map((p,i)=>
   '<p>'+escape(p.text)+'</p><button type="button" class="small-btn" data-example="'+i+'">Hear trial '+(i+1)+'</button>').join('');
-$('worked').textContent=game.example(1,false,subject).trial.premises[0].explanation;
-  $('subject-tip').textContent=subjects[subject].tip;
+$('worked').textContent=game.example(1,false,subject,level).trial.premises[0].explanation;
+  $('subject-tip').textContent=pack?.engine.tip||subjects[subject].tip;
 }
 function resetDemo(){
   $('sound-note').textContent='Tap a voice to hear it alone. If either side plays in both ears, turn off mono audio on your device.';
@@ -483,7 +614,7 @@ async function demo(lane){
   $('sound-note').textContent=lane==null?'All three positions · One premise':game.positions[lane]+' only';
   for(const b of document.querySelectorAll('[data-lane]'))b.classList.toggle('playing',lane==null||+b.dataset.lane===lane);
   try{
-    const entry=game.headphoneDemo(lane,subject);
+    const entry=game.headphoneDemo(lane,subject,level);
     const ready=player.prepareTrial(entry.trial,parts(s));
     await narrate(entry,{...s,readKey:false},token,ready);
     if(token===generation)resetDemo();
@@ -552,6 +683,10 @@ function refresh(changed){
     window.WorldsLive?.supported()&&(!s.stereo||s.androidMedia)?
     'Start normally. Before locking, let the background player buffer several minutes or the rest of your session.':
     'Standard audio can pause when locked. For background playback, use a full browser with the media player enabled.';
+  if(standardSound){
+    $('lock-adapt').hidden=true;
+    $('lock-help').textContent='This level uses device speech or text. Keep the game open for playback.';
+  }
   $('voice').disabled=s.stereo;
   $('voice').hidden=s.stereo;
   $('recorded-label').hidden=!s.stereo;
@@ -680,7 +815,7 @@ async function preview(index){
     if(!s.volume){
       $('feedback').textContent='Audio is muted. Raise the master volume to hear the recording.';return;
     }
-    const entry=index==null?game.audioSample(s):game.example(index,s.stereo,subject);
+    const entry=index==null?game.audioSample(s):game.example(index,s.stereo,subject,level);
     if(index!=null)s.readKey=false;
     const ready=s.voice==='recorded'?player.prepareTrial(entry.trial,parts(s)).catch(()=>null):null;
     const keyUnavailable=await narrate(entry,s,token,ready,()=>{
@@ -690,7 +825,7 @@ async function preview(index){
     });
     if(token===generation)$('feedback').textContent=keyUnavailable?'Audio test complete. Device voice unavailable for world cues.':'Audio test complete.';
   }catch{
-    if(token===generation)$('feedback').textContent=s.voice==='device'?'Device voice unavailable. Choose Emma for built-in British narration.':'Audio unavailable. Check the connection or choose a different voice.';
+    if(token===generation)$('feedback').textContent=s.voice==='device'?'Device voice unavailable. Try text only.':'Audio unavailable. Check the connection or choose a different voice.';
   }finally{
     if(token===generation){previewing=false;$('preview').textContent='Test audio'}
   }
@@ -936,7 +1071,7 @@ function record(){
 function checkpoint(){
   if(!run.results.length)return;
   const {date,config:s,rounds,results}=run;
-  const summary={date,subject:s.subject,n:s.n,guided:s.guided,stereo:s.stereo,trialsPerRound:s.trialsPerRound,count:s.count,links:s.links,rounds,total:results.length,
+  const summary={date,subject:s.subject,level:s.level,n:s.n,guided:s.guided,stereo:s.stereo,trialsPerRound:s.trialsPerRound,count:s.count,links:s.links,rounds,total:results.length,
     seconds:Math.floor(elapsed()/1000),recent:results.slice(-10)};
   if(run.numbers)summary.numbers=run.numbers;
   log=[summary,...log.filter(l=>l.date!==date)].slice(0,20);
@@ -946,7 +1081,7 @@ function historyView(){
   $('history').querySelector('summary').textContent='Training history ('+log.length+')';
   if(!$('history').open){$('recents').replaceChildren();return}
   $('recents').innerHTML=log.length?log.map(l=>'<details><summary>'+escape(new Date(l.date).toLocaleString())+' · '+l.total+' trials</summary>'+
-    '<p>'+escape(subjects[l.subject]?.name||'Physics')+' · '+l.n+'-back · '+(l.guided?'Original ten · ':'')+(l.stereo?'Headphones · ':'')+l.count+' premise'+(l.count===1?'':'s')+' · '+escape(l.links)+' shared letter'+(l.links==='1'?'':'s')+' · '+l.rounds+' Imagi Loci</p>'+
+    '<p>'+escape(subjects[l.subject]?.name||'Physics')+' · Level '+escape(l.level||1)+' · '+l.n+'-back · '+(l.guided?'Original ten · ':'')+(l.stereo?'Headphones · ':'')+l.count+' premise'+(l.count===1?'':'s')+' · '+escape(l.links)+' shared letter'+(l.links==='1'?'':'s')+' · '+l.rounds+' Imagi Loci</p>'+
     (l.numbers?numberSummary(l.numbers):'')+review(l.recent)+'</details>').join('')+
     '<p class="small">The latest ten trials from each of your last twenty sessions are saved here.</p><div class="actions">'+
     button('export','Export history','small-btn')+button('clear','Clear history','small-btn danger')+'</div>':
@@ -955,7 +1090,7 @@ function historyView(){
 function audioError(token){
   if(!run||generation!==token)return;
   // A missing device voice must not leave an eyes-free session stuck.
-  if(run.config.voice==='device'&&!run.fallback){
+  if(run.config.voice==='device'&&!run.fallback&&!standardSound){
     run.fallback=true;run.config.voice='recorded';run.config.readKey=false;
     restartAudio();present();return;
   }
@@ -1549,7 +1684,7 @@ function bindPlayback(session){
   const media=navigator.mediaSession;
   if(!media)return;
   try{
-    media.metadata=new MediaMetadata({title:'A-Levels Relational',artist:session.config.n+'-back · '+subjects[session.config.subject].name+' Level 1'});
+    media.metadata=new MediaMetadata({title:'A-Levels Relational',artist:session.config.n+'-back · '+subjects[session.config.subject].name+' Level '+session.config.level});
   }catch{}
   // MediaSource is seekable, but jumping past an unheard stimulus would
   // silently corrupt comparisons. The headset track buttons retain their
@@ -1615,6 +1750,7 @@ function setup(){
 }
 function change(e){
   const id=e.target.id;
+  if(id==='voice'&&standardSound)topicVoice=$('voice').value;
   if(id==='premise-rate'){changeTempo(+tempoPicker.value);return}
   if(id==='n'&&customTrials===null)trialCount.value=game.suggestedTrials(+$('n').value);
   if(e.target===trialCount&&trialCount.validity.valid)customTrials=trialCount.valueAsNumber;
@@ -1625,6 +1761,7 @@ function change(e){
 }
 $('app').addEventListener('input',e=>{
   const input=e.target;
+  if(input===picker)return;
   if(!run||input.id){change(e);return}
   const entry=current();
   if(input.dataset.world){
@@ -1748,6 +1885,7 @@ if(initialScreen==='subjects'||initialScreen==='setup')showPanel(initialScreen);
 $('opening').hidden=true;
 $('app').removeAttribute('data-loading');
 $('start').disabled=false;
+if(restoreLevel>1)loadLevel(restoreLevel,true);
 
 // Sentience owns a separate document, audio player, keyboard handlers and
 // score. Create it only on entry and tear it down on every route out.

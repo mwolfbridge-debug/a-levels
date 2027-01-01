@@ -27,14 +27,47 @@ function trialOf(premises,config,rng){
   if(config.suffix)trial.numberSuffixes=digits();
   return trial;
 }
+// Only the selected extension is kept by the game. Existing round plans
+// close over their own engine, including during audio prefetch.
+let extension;
+function preparePhysics(level,engine){
+  const invalid=()=>{throw new TypeError('Invalid Physics level '+level)};
+  if(!Number.isSafeInteger(level)||level<2||engine?.level!==level||
+     typeof engine.tip!=='string'||!engine.tip.trim()||typeof engine.next!=='function'||
+     typeof engine.pattern!=='function')invalid();
+  let seed=201;
+  const rng=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
+  const pattern=engine.pattern(rng);
+  if(!Array.isArray(pattern)||!pattern.length||!pattern.every(n=>[1,2,3].includes(n)))invalid();
+  // Build the help pair before replacing a working session.
+  const pair=[];
+  for(const links of [2,2,1,3]){
+    const previous=pair.at(-1),match=pair.length!==2;
+    const p=engine.next({previous,links,match,rng,avoid:[...(previous?.letters||[])],alphabet:LETTERS.join('')});
+    if(!p||typeof p.text!=='string'||!p.text.trim()||!Array.isArray(p.clauses)||
+       p.clauses.length!==3||!p.clauses.every(c=>typeof c==='string'&&c.trim())||
+       !Array.isArray(p.letters)||!p.letters.length||!p.letters.every(c=>LETTERS.includes(c))||
+       !Array.isArray(p.shared)||p.match!==(previous?match:null)||
+       typeof p.explanation!=='string'||!p.explanation.trim())invalid();
+    pair.push(p);
+  }
+  return {level,engine,pair:pair.slice(0,2)};
+}
+function setPhysics(pack){extension=pack}
+function getPhysics(level){
+  if(!extension||extension.level!==level)throw new RangeError('Load the selected Physics level first.');
+  return extension;
+}
 function planRound(config,history=[],rng=Math.random){
   const {subject='physics',mode='free',key=letterKey}=config;
-  const engine=engines[subject],guided=subject==='physics'&&config.guided;
+  const level=subject==='physics'?(config.level??1):1;
+  const engine=level===1?engines[subject]:getPhysics(level).engine;
+  const guided=subject==='physics'&&level===1&&config.guided;
   if(!engine?.next)throw new RangeError('Select a subject.');
   const n=guided?1:config.n, count=guided?1:config.count;
   const size=guided?original.length:config.trialsPerRound??suggestedTrials(n);
   if(!Number.isSafeInteger(size)||size<1)throw new RangeError('Enter a positive whole number of trials.');
-  const memory=!guided&&config.carry&&history.every(t=>t.subject===subject&&!t.guided)?history.slice(-n):[];
+  const memory=!guided&&config.carry&&history.every(t=>t.subject===subject&&(t.level??1)===level&&!t.guided)?history.slice(-n):[];
   const entries=[],patterns=Array.from({length:count},()=>[]);
   const roundKey=mode==='round'?shuffled(key,rng):key;
   function linksFor(lane){
@@ -60,6 +93,7 @@ function planRound(config,history=[],rng=Math.random){
       const target=memory[memory.length-n];
       const trial=trialOf(guided?[original[entries.length]]:draw(target),config,rng);
       trial.subject=subject;
+      trial.level=level;
       trial.guided=!!guided;
       const cues=mode==='shuffle'?shuffled(key,rng):roundKey;
       const worlds=mode==='free'?{}:Object.fromEntries(trial.letters.map(l=>[l,cues[l]]));
@@ -93,7 +127,10 @@ function summary(entry,position,n){
 const stereoRows=t=>t.premises.map(p=>p.clauses);
 // Keep the demonstration the same in the text, solo and combined voices.
 const examples={physics:original};
-function example(index,stereo=false,subject='physics'){
+function example(index,stereo=false,subject='physics',level=1){
+  if(subject==='physics'&&level!==1){
+    return {trial:trialOf([getPhysics(level).pair[index]],{stereo},Math.random),worlds:{}};
+  }
   if(!examples[subject]){
     let seed=201;
     const rng=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
@@ -101,12 +138,12 @@ function example(index,stereo=false,subject='physics'){
   }
   return {trial:trialOf([examples[subject][index]],{stereo},Math.random),worlds:{}};
 }
-function headphoneDemo(lane,subject){
-  const demo=example(1,true,subject);
+function headphoneDemo(lane,subject,level=1){
+  const demo=example(1,true,subject,level);
   if(lane!=null)demo.trial.soloLane=lane;
   return demo;
 }
 function audioSample(s){return planRound(s).ensure(0)}
-const api={LETTERS,letterKey,positions,suggestedTrials,planRound,lines,summary,stereoRows,example,headphoneDemo,audioSample};
+const api={preparePhysics,setPhysics,LETTERS,letterKey,positions,suggestedTrials,planRound,lines,summary,stereoRows,example,headphoneDemo,audioSample};
 if(node)module.exports=api;else root.PhysicsRounds=api;
 })(globalThis);

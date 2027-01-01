@@ -244,51 +244,46 @@ class Reader:
         audio, durations = self.session.run(None, values)
         return audio.ravel(), durations.ravel()
 
-    def phrases(self, keys):
-        # Read a list in one breath. Separate it at quiet gaps inside the
-        # predicted comma pauses, keeping the natural continuation contour.
+    def phrases(self, keys, separator=', '):
+        # Use only medial readings. Single-phoneme utterances can otherwise
+        # pick up sounds at the start and end of an isolated synthesis pass.
         import numpy as np
-        prompts = [phonemes(key) for key in keys]
-        script = ', '.join(prompts) + '.'
+        prompts = ['wˈʌn', *[phonemes(key) for key in keys], 'tˈuː']
+        script = separator.join(prompts) + '.'
         pcm, times = self.say(script)
         edges = np.rint(np.cumsum(times) * (len(pcm)/times.sum())).astype(int)
-        cuts = [0]
-        boundary = 0
+        cuts, boundary = [], 0
         for part in prompts[:-1]:
             boundary += len(part)
-            # Each token has an end time, including a leading padding token.
-            start, end = edges[boundary], edges[boundary+2]
-            window = HZ//80
-            candidates = np.arange(start, end-window, HZ//500)
-            if not len(candidates):
-                break
-            energy = np.array([np.mean(pcm[i:i+window]**2) for i in candidates])
-            quiet = candidates[energy <= max(1e-7, energy.min()*1.6)]
-            if energy.min() > 1e-5 or not len(quiet):
-                break
+            # The audio has a small DC offset. Measure AC energy over a
+            # moving window to find a true breath between adjacent readings.
+            start, end = edges[boundary], edges[boundary+len(separator)]
+            window = HZ//100
+            candidates = np.arange(start-HZ//50, end+HZ//50-window, HZ//500)
+            sigma = np.array([np.std(pcm[i:i+window]) for i in candidates])
+            if sigma.min() > .004 and separator==', ':
+                yield from self.phrases(keys, '. ')
+                return
+            quiet = candidates[sigma <= max(.0005, sigma.min()*1.25)]
             cuts.append(int(quiet[len(quiet)//2]) + window//2)
-            boundary += 2
-        if len(cuts) != len(keys):
-            # Never cut through a consonant if the voice ran two items together.
-            if len(keys)>2:
-                mid = len(keys)//2
-                yield from self.phrases(keys[:mid])
-                yield from self.phrases(keys[mid:])
-            else:
-                for key in keys:
-                    yield key, self.say(phonemes(key)+',')[0]
+            boundary += len(separator)
+        if any(stop-start < HZ*.085 for start,stop in zip(cuts,cuts[1:])) and separator==', ':
+            yield from self.phrases(keys, '. ')
             return
-        for key, start, stop in zip(keys, cuts, cuts[1:]+[len(pcm)]):
+        for key, start, stop in zip(keys, cuts[:-1], cuts[1:], strict=True):
             yield key, pcm[start:stop]
-
 
 def master(pcm):
     import numpy as np
     clip = np.asarray(pcm, dtype=float)
+    # Remove subsonic drift before finding the actual speech boundaries.
+    width = HZ//50
+    trend = np.cumsum(np.pad(clip,(width//2+1,width//2),mode='edge'))
+    clip -= (trend[width:]-trend[:-width])/width
     peak = np.max(np.abs(clip))
     # Preserve quiet fricatives. Smooth residual DC and gently taper the
     # outer four milliseconds, leaving natural gaps inside a phrase intact.
-    active = np.flatnonzero(np.abs(clip)>max(.0006, peak*.005))
+    active = np.flatnonzero(np.abs(clip)>max(.0006, peak*.008))
     if not len(active):
         raise ValueError("Silent recording")
     clip = clip[max(0,active[0]-HZ//90):active[-1]+1+HZ//65].copy()
@@ -310,8 +305,7 @@ def generate(lane, directory):
     out.mkdir(exist_ok=True, parents=True)
     keys = vocabulary()[lane]
     voice = Reader(directory, lane)
-    for i,digit in enumerate(DIGITS,1):
-        raw,_ = voice.say(phonemes(digit)+'.')
+    for i,(_,raw) in enumerate(voice.phrases(DIGITS),1):
         with wave.open(str(out/f'digit-{i}.wav'),'wb') as wav:
             wav.setparams((1,2,HZ,0,'NONE','not compressed'))
             wav.writeframes(master(raw))
@@ -322,8 +316,17 @@ def generate(lane, directory):
             print('Check timing',key, round(len(pcm)/(HZ*2),3))
         encoded, _ = audioop.lin2adpcm(pcm,2,None)
         bank[key] = base64.b64encode(encoded).decode('ascii')
+    # A short alphabet run keeps vowel-only labels and their possessives
+    # unambiguous. W and omega have several syllables and use the same pace.
+    for suffix in ('', "'s"):
+        items = [ch+suffix for ch in string.ascii_uppercase+'Ω']
+        for offset in range(0,len(items),9):
+            for key,raw in voice.phrases(items[offset:offset+9]):
+                put(key,raw)
     short = []
     for key in keys:
+        if key in bank:
+            continue
         if any(c.isupper() for c in key) and ' ' in key or key.endswith('.'):
             script = phonemes(key)
             put(key, voice.say(script if script.endswith(('.',',')) else script+',')[0])

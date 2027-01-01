@@ -45,7 +45,7 @@
       for(let i=0;i<2;i++){
         const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),i?4200:2600);
         try{
-          const url=path==='speech/small-digits.json'?path+'?v=british4':path;
+          const url=path==='speech/small-digits.json'?path+'?v=british5':path;
           const response=await fetch(url,{signal:controller.signal,priority,cache:'force-cache'});
           if(!response.ok)throw Error('Recording unavailable');
           const bytes=await response.arrayBuffer();

@@ -6,9 +6,11 @@
 const mime='audio/webm; codecs="opus"';
 // A single encoder per live stream preserves channel layout and prediction
 // across prompt boundaries. Only one short WebM cluster accumulates here.
-function createOpusEncoder(send,fail,channels=2,frames=2880,codecs=globalThis){
+function createOpusEncoder(send,fail,config,codecs){
   const {AudioEncoder,AudioData}=codecs;
-  const rate=48000,step=frames/48,pcm=new Float32Array(frames*channels);
+  const {sampleRate:rate,numberOfChannels:channels}=config;
+  const step=config.opus.frameDuration/1000,frames=rate*step/1000;
+  const pcm=new Float32Array(frames*channels);
   let input=0,elapsed=0,first=0,closed=false,finishing=null,blocks=[];
   function join(parts){
     let length=0;
@@ -70,7 +72,7 @@ function createOpusEncoder(send,fail,channels=2,frames=2880,codecs=globalThis){
     try{
       const ms=elapsed-first,bytes=new Uint8Array(chunk.byteLength);
       chunk.copyTo(bytes);
-      // A codec can split a 60 ms input into several shorter packets.
+      // A codec can split an input into several shorter packets.
       // Read actual duration from the Opus TOC (RFC 6716 §3.1).
       const config=bytes[0]>>3,code=bytes[0]&3;
       const perFrame=config>=16?2.5*(1<<(config&3)):config>=12?10*(1<<(config&1)):[10,20,40,60][config&3];
@@ -82,8 +84,7 @@ function createOpusEncoder(send,fail,channels=2,frames=2880,codecs=globalThis){
       if(elapsed-first>=(first<2000?500:2000))emit();
     }catch(e){error(e)}
   }});
-  encoder.configure({codec:'opus',sampleRate:rate,numberOfChannels:channels,
-    bitrate:channels===2?64000:27000,opus:{frameDuration:step*1000,complexity:3}});
+  encoder.configure(config);
   function write(left,right){
     if(closed||finishing)throw Error('Stream already finished');
     pcm.set(left);
@@ -169,6 +170,27 @@ function liveBuffer(source,type,credit,fail){
 // thinking or palace interval. It is never guessed from wall time.
 function streamWorker(scope=self,send=(...args)=>postMessage(...args),codecs=globalThis,local=false){
   const hz=48000,bank=new Map(),events=[],active=[];
+  // Same 63-tap half-band filter as PcmQueue. Even frames are the original
+  // samples. These are the 16 symmetric pairs for the odd frames, normalised
+  // for unity DC gain. The passband ends at 10 kHz, stopband at 14 kHz.
+  const halfBand=[
+    .634322330561,-.205286048619,.116069800013,-.075781620749,
+    .052206900263,-.036610909140,.025644038409,-.017723200396,
+    .011972277783,-.007836651699,.004924970978,-.002938307349,
+    .001638729960,-.000833972634,.000370822242,-.000139159622
+  ];
+  function midpoint(pcm,k){
+    const last=pcm.length-1;
+    if(k===last)return pcm[k];
+    if(pcm.length<32)return (pcm[k]+pcm[k+1])*.5;
+    let sum=0;
+    if(k>=15&&k+16<=last){
+      for(let j=0;j<16;j++)sum+=halfBand[j]*(pcm[k-j]+pcm[k+1+j]);
+    }else{
+      for(let j=0;j<16;j++)sum+=halfBand[j]*(pcm[Math.max(0,k-j)]+pcm[Math.min(last,k+1+j)]);
+    }
+    return sum;
+  }
   const {AudioEncoder}=codecs;
   let mixer,encoder,left,right,cursor=0,accepted=0,final=false,through=0;
   let failed=false,waiting=false,ended=false;
@@ -205,7 +227,8 @@ function streamWorker(scope=self,send=(...args)=>postMessage(...args),codecs=glo
           const from=Math.max(cursor,part.start),to=Math.min(end,part.stop);
           for(let f=from;f<to;f++){
             const index=(f-part.start)*step,k=Math.min(pcm.length-1,Math.floor(index));
-            const v=pcm[k]+(index-k)*((pcm[k+1]??pcm[k])-pcm[k]);
+            const v=index===k?pcm[k]:step===.5?midpoint(pcm,k):
+              pcm[k]+(index-k)*((pcm[k+1]??pcm[k])-pcm[k]);
             let value=v*part.gain;
             if(part.limit&&Math.abs(value)>.8)value=Math.sign(value)*(.8+.18*Math.tanh((Math.abs(value)-.8)/.18));
             if(part.lane!==2)left[f-cursor]+=value;
@@ -242,18 +265,20 @@ function streamWorker(scope=self,send=(...args)=>postMessage(...args),codecs=glo
       const handle=source.handle;
       send({handle},[handle]);
     }
+    // Use short, full-quality packets for sustained speech and simultaneous
+    // voices. The portable encoder also loads its WebAssembly in this probe.
     const config={codec:'opus',sampleRate:hz,numberOfChannels:channels,
-      bitrate:channels===2?64000:27000,opus:{frameDuration:60000,complexity:3}};
+      bitrate:channels===2?144000:80000,opus:{frameDuration:20000,complexity:8}};
     const test=await AudioEncoder.isConfigSupported(config).catch(()=>null);
     if(failed)return;
-    const frames=test?.supported&&test.config?.opus?.frameDuration===60000?2880:960;
+    if(test?.supported===false)throw Error('Opus configuration unavailable');
     encoder=createOpusEncoder((bytes,end)=>{
       if(mixer)mixer.append(bytes,end);
       else send({bytes,end},[bytes.buffer]);
-    },fail,channels,frames,codecs);
+    },fail,config,codecs);
     encoder.onCapacity(wake);
-    left=new Float32Array(frames);
-    if(channels===2)right=new Float32Array(frames);
+    left=new Float32Array(encoder.frames);
+    if(channels===2)right=new Float32Array(encoder.frames);
     render();
   }
   scope.onmessage=({data})=>{

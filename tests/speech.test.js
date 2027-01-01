@@ -7,6 +7,24 @@ const guided=require('../guided.js');
 const rounds=require('../rounds.js');
 const speech=require('../speech.js');
 require('../speech/physics-voices.js');
+require('../speech/physics-headphones.js');
+
+test('Every clip decodes bit-for-bit to its mastered PCM16 samples',()=>{
+  const {createHash}=require('node:crypto');
+  for(const group of [[0],[1,2]]){
+    const hash=createHash('sha256');
+    for(const lane of group){
+      const bank=globalThis.PHYSICS_VOICES[lane];
+      for(const name of Object.keys(bank).sort()){
+        const samples=speech.unpackVoice(bank[name]);
+        const pcm=Buffer.alloc(samples.length*2);
+        for(let i=0;i<samples.length;i++)pcm.writeInt16LE(samples[i]*32768,i*2);
+        hash.update(pcm);
+      }
+    }
+    assert.equal(hash.digest('hex'),globalThis.PHYSICS_PCM_HASH[group[0]]);
+  }
+});
 
 test('All 27 device labels, including possessives, have distinct recordings on each channel',()=>{
   for(let lane=0;lane<3;lane++){

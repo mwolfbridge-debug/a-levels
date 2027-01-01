@@ -14,6 +14,15 @@ import java.util.PriorityQueue;
 public final class PcmQueue {
     private static final int RATE = 48000;
     private static final int BLOCK = 960;
+    // Same 63-tap half-band interpolator as live-media.js. These are the
+    // 16 symmetric pairs for the odd frames, normalised for unity DC gain.
+    // Equiripple passband 0–10 kHz, stopband 14–24 kHz at 48 kHz output.
+    private static final double[] HALF_BAND = {
+            .634322330561, -.205286048619, .116069800013, -.075781620749,
+            .052206900263, -.036610909140, .025644038409, -.017723200396,
+            .011972277783, -.007836651699, .004924970978, -.002938307349,
+            .001638729960, -.000833972634, .000370822242, -.000139159622
+    };
     private final double[] scratch = new double[BLOCK * 2];
     private final HashMap<Integer, Word> words = new HashMap<>();
     private final PriorityQueue<Cue> pending = new PriorityQueue<>();
@@ -147,9 +156,8 @@ public final class PcmQueue {
                 !Float.isFinite(master) || master < 0 || master > 2 ||
                 !Float.isFinite(volume) || volume < 0) throw new IllegalArgumentException("Invalid mix");
         if (start < discarded || start >= through) return 0;
-        // Same curves as speech.js. Limited cues include the guide and
-        // all number lanes. Stereo premises reserve their own clean headroom.
-        double boosted = master <= 1 ? master : Math.pow(10, master - 1);
+        // Match speech.js. Mono, guide and number lanes use the displayed
+        // gain directly (200% = 2x). Stereo retains its own mix headroom.
         double stereo = master <= 1 ? master : 1 + .36 * (master - 1);
         int available = (int) Math.min(frames, through - start);
         int offset = 0;
@@ -161,7 +169,7 @@ public final class PcmQueue {
                 Cue cue = cues.get(i);
                 if (cue.start >= until) break;
                 if (cue.word == null || cue.end <= from) continue;
-                addSamples(cue, from, until, cue.gain * (cue.limit ? boosted : stereo));
+                addSamples(cue, from, until, cue.gain * (cue.limit ? master : stereo));
             }
             for (int i = 0; i < 2 * count; i += 2) {
                 double left = scratch[i] * volume, right = scratch[i + 1] * volume;
@@ -180,16 +188,40 @@ public final class PcmQueue {
         return available;
     }
 
+    private static double midpoint(short[] pcm, int index) {
+        int last = pcm.length - 1;
+        if (index == last) return pcm[index];
+        if (pcm.length < 32) return (pcm[index] + pcm[index + 1]) * .5;
+        double sum = 0;
+        if (index >= 15 && index + 16 <= last) {
+            for (int j = 0; j < 16; j++)
+                sum += HALF_BAND[j] * (pcm[index - j] + pcm[index + 1 + j]);
+        } else {
+            for (int j = 0; j < 16; j++)
+                sum += HALF_BAND[j] * (pcm[Math.max(0, index - j)] + pcm[Math.min(last, index + 1 + j)]);
+        }
+        return sum;
+    }
+
     private void addSamples(Cue cue, long from, long until, double gain) {
         Word word = cue.word;
         short[] pcm = word.pcm;
         long stop = Math.min(cue.end, until);
         for (long f = Math.max(from, cue.start); f < stop; f++) {
             // Absolute phase makes a restarted block bit-identical to the original.
-            double phase = (f - cue.start) * (double) word.hz / RATE;
-            int index = Math.min(pcm.length - 1, (int) phase);
-            int next = Math.min(pcm.length - 1, index + 1);
-            double value = (pcm[index] + (pcm[next] - pcm[index]) * (phase - index)) * gain;
+            long frame = f - cue.start;
+            double value;
+            if (word.hz == RATE / 2) {
+                // Retain the original samples, computing only the missing
+                // midpoints. No resampled copies or filter state per cue.
+                int index = (int) (frame / 2);
+                value = ((frame & 1) == 0 ? pcm[index] : midpoint(pcm, index)) * gain;
+            } else {
+                double phase = frame * (double) word.hz / RATE;
+                int index = Math.min(pcm.length - 1, (int) phase);
+                int next = Math.min(pcm.length - 1, index + 1);
+                value = (pcm[index] + (pcm[next] - pcm[index]) * (phase - index)) * gain;
+            }
             if (cue.limit && Math.abs(value) > .8 * 32768) {
                 double soft = .8 + .18 * Math.tanh((Math.abs(value) / 32768 - .8) / .18);
                 value = Math.copySign(soft * 32768, value);

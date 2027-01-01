@@ -8,12 +8,13 @@ import json
 import re
 import string
 import subprocess
-import warnings
+import math
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 BANK = ROOT / "speech/physics-voices.js"
 VOICES = ('bf_emma', 'bf_isabella', 'bf_alice')
+HEADPHONES = BANK.with_name('physics-headphones.js')
 HZ = 24000
 # The graph carries its own phoneme vocabulary. Only the finished speech is shipped.
 ASSETS = {
@@ -279,13 +280,41 @@ class Reader:
             right = cut(edges[stop]-HZ//50, edges[stop+2]+HZ//50, False)
             yield key, pcm[left:right]
 
+
+def clear_speech(samples):
+    import numpy as np
+    hz = HZ
+    # Remove rumble, gently reduce low-mid masking and lift speech detail.
+    # Tame the narrow high-frequency emphasis around 10.5 kHz.
+    def filter_at(f, q, db=None):
+        w = 2*math.pi*f/hz
+        c, alpha = math.cos(w), math.sin(w)/(2*q)
+        amp = 1 if db is None else 10**(db/40)
+        a0, a1, a2 = 1+alpha/amp, -2*c, 1-alpha/amp
+        if db is None:
+            b0, b1, b2 = (1+c)*.5, -(1+c), (1+c)*.5
+        else:
+            b0, b1, b2 = 1+alpha*amp, -2*c, 1-alpha*amp
+        return b0/a0, b1/a0, b2/a0, a1/a0, a2/a0
+    x=np.asarray(samples,dtype=float)
+    x=x-np.mean(x)
+    # FFT evaluation of causal transfer function. Use at least 100 ms
+    # of trailing zero padding to prevent wraparound.
+    n=1 << (len(x)+hz//10-1).bit_length()
+    z=np.exp(-2j*np.pi*np.fft.rfftfreq(n))
+    z2=z*z
+    spectrum=np.fft.rfft(x,n)
+    for b0,b1,b2,a1,a2 in (filter_at(72,math.sqrt(.5)),
+                            filter_at(395,.88,-2.25),
+                            filter_at(2570,.82,2.7),
+                            filter_at(10500,.81,-2.25)):
+        spectrum *= (b0+b1*z+b2*z2)/(1+a1*z+a2*z2)
+    return np.fft.irfft(spectrum,n)[:len(x)]
+
+
 def master(pcm):
     import numpy as np
-    clip = np.asarray(pcm, dtype=float)
-    # Remove subsonic drift before finding the actual speech boundaries.
-    width = HZ//50
-    trend = np.cumsum(np.pad(clip,(width//2,width//2),mode='edge'))
-    clip -= (trend[width:]-trend[:-width])/width
+    clip = clear_speech(pcm)
     peak = np.max(np.abs(clip))
     # Preserve quiet fricatives. Smooth residual DC and gently taper the
     # outer four milliseconds, leaving natural gaps inside a phrase intact.
@@ -304,9 +333,6 @@ def master(pcm):
 
 
 def generate(lane, directory):
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore',DeprecationWarning)
-        import audioop
     out = directory / str(lane)
     out.mkdir(exist_ok=True, parents=True)
     keys = vocabulary()[lane]
@@ -320,8 +346,7 @@ def generate(lane, directory):
         pcm = master(raw)
         if len(pcm) < HZ*.18 or len(pcm) > HZ*(1.5+1.6*len(key.split())):
             print('Check timing',key, round(len(pcm)/(HZ*2),3))
-        encoded, _ = audioop.lin2adpcm(pcm,2,None)
-        bank[key] = base64.b64encode(encoded).decode('ascii')
+        bank[key] = base64.b64encode(pcm).decode('ascii')
     # A short alphabet run keeps vowel-only labels and their possessives
     # unambiguous. W and omega have several syllables and use the same pace.
     for suffix in ('', "'s"):
@@ -365,15 +390,66 @@ def marker():
     return '// British English · Kokoro · Emma / Isabella / Alice · '+version+'\n'
 
 
+def pack_pcm(pcm):
+    """Lossless Rice coding of 16-bit PCM. Each clip is independently seekable."""
+    import numpy as np
+    x = np.frombuffer(pcm, dtype='<i2')
+    # Use the smaller of first and second differences per 128 samples.
+    # Differences wrap modulo 65536. The decoder restores the exact bits.
+    delta = np.diff(x, prepend=np.int16(0))
+    accel = np.diff(delta, prepend=np.int16(0))
+    residual = np.stack([delta, accel]).astype(np.int32)
+    unsigned = (residual << 1) ^ (residual >> 15)
+    blocks = np.pad(unsigned, ((0,0),(0, -len(x)%128))).reshape(2, -1, 128)
+    means = blocks.mean(axis=2)
+    which = means.argmin(axis=0)
+    index = np.arange(len(which))
+    samples = blocks[which, index].ravel()[:len(x)]
+    k = np.clip(np.floor(np.log2(means[which,index]+1)), 0, 15).astype(np.int32)
+    # One byte per block followed by one contiguous MSB-first Rice bitstream.
+    params = (which * 16 + k).astype('u1')
+    widths = np.repeat(k, 128)[:len(x)]
+    ends = np.cumsum((samples >> widths) + 1 + widths)
+    bits = np.zeros(ends[-1], dtype='u1')
+    bits[ends-widths-1] = 1
+    for i in range(int(k.max())):
+        mask = widths > i
+        bits[ends[mask]-1-i] = (samples[mask] >> i) & 1
+    data = len(x).to_bytes(4, 'little') + params.tobytes() + np.packbits(bits).tobytes()
+    return base64.b64encode(data).decode('ascii')
+
+
+def write_bank(path, banks, first):
+    checksum = hashlib.sha256()
+    packed = []
+    for bank in banks:
+        dest = {}
+        for key in sorted(bank):
+            pcm = base64.b64decode(bank[key], validate=True)
+            checksum.update(pcm)
+            dest[key] = pack_pcm(pcm)
+        packed.append(dest)
+    # Keep the extra two voices out of the solo download. Offline editions
+    # include both scripts. The verification hash is for unpacked samples.
+    text = marker()
+    if first == 0:
+        text += f'globalThis.PHYSICS_VOICE_HZ={HZ};\n'
+    text += 'globalThis.PHYSICS_VOICES ??= [];\n'
+    text += 'globalThis.PHYSICS_PCM_HASH ??= [];\n'
+    for lane, bank in enumerate(packed, first):
+        text += f'globalThis.PHYSICS_VOICES[{lane}]='+json.dumps(bank,separators=(',',':'))+';\n'
+    text += f'globalThis.PHYSICS_PCM_HASH[{first}]="{checksum.hexdigest()}";\n'
+    path.write_text(text, encoding='utf8')
+    print(f'{sum(map(len,banks))} lossless recordings · {path.stat().st_size:,} bytes')
+
+
 def combine(directory):
     banks = [json.loads((directory/str(i)/'readings.json').read_text()) for i in range(3)]
     for keys, bank in zip(vocabulary(), banks, strict=True):
         if set(keys)!=set(bank):
             raise ValueError("Incomplete lane")
-    BANK.write_text(marker()+
-                    'globalThis.PHYSICS_VOICE_HZ='+str(HZ)+';\n'
-                    'globalThis.PHYSICS_VOICES='+json.dumps(banks,separators=(',',':'))+';\n',encoding='utf8')
-    print(f'{sum(map(len,banks))} recordings · {BANK.stat().st_size:,} bytes')
+    write_bank(BANK, banks[:1], 0)
+    write_bank(HEADPHONES, banks[1:], 1)
     subprocess.run(['python3', 'scripts/build-numbers.py', str(directory)], cwd=ROOT, check=True)
 
 
@@ -383,8 +459,13 @@ def main():
     cli.add_argument('stage', choices=['0','1','2','combine','check'])
     args = cli.parse_args()
     if args.stage=='check':
-        with BANK.open(encoding='utf8') as f:
-            raise SystemExit(0 if f.readline()==marker() else 1)
+        for file in (BANK, HEADPHONES):
+            if not file.exists():
+                raise SystemExit(1)
+            with file.open(encoding='utf8') as f:
+                if f.readline() != marker():
+                    raise SystemExit(1)
+        return
     if args.stage=='combine':
         combine(args.directory)
     else:

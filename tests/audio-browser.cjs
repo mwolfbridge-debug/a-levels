@@ -10,6 +10,11 @@ const q=x=>logs.push(x);
 const rms=x=>Math.sqrt(x.reduce((s,y)=>s+y*y,0)/x.length);
 const validate=(v,m)=>{if(!v)throw Error(m)};
 const setup=await p.prepare();validate(setup,'audio');
+const mono=g.planRound({stereo:false,n:1,count:1}).ensure(0).trial;
+const first=await p.prepareTrial(mono,{premiseRate:1});
+validate(first.duration>0&&first.buffer.numberOfChannels===1,'solo playback');
+const online=location.protocol!=='file:';
+if(online)validate(!globalThis.PHYSICS_VOICES[1],'headphones requested during solo play');
 for(const lane of [0,1,2,undefined]){
  let tr=g.headphoneDemo(lane).trial;
  const x=await p.prepareTrial(tr,{premiseRate:1.25,laneGains:[.5,1.1,1.3]});

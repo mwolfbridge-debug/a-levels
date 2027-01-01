@@ -75,6 +75,47 @@ public final class PcmQueueTest {
         check(q.transientBytes() == 0, "One-shot not released");
     }
 
+    private static void speechBandwidth() {
+        // Analyse a whole number of periods away from the ends of the clip.
+        // Linear interpolation of 24 kHz speech attenuated upper consonants
+        // and produced a second tone at 24 kHz minus the original frequency.
+        final int frames = 4800, margin = 48, amplitude = 16000;
+        for (int hz : new int[]{200, 1000, 3500, 6000, 8500, 9600, 10000}) {
+            final double phase = 2 * Math.PI * hz / 48000;
+            short[] input = new short[frames / 2 + margin];
+            for (int i = 0; i < input.length; i++)
+                input[i] = (short) Math.round(amplitude * Math.sin(2 * i * phase));
+            PcmQueue q = new PcmQueue();
+            q.addWord(1, 24000, input, true);
+            long origin = (1L << 32) + 7;
+            q.addCue(1, origin, 1, 1, true);
+            q.commit(origin + input.length * 2L, true);
+            short[] out = new short[input.length * 4];
+            check(q.mix(origin, out, out.length / 2, 1) == out.length / 2, "Changed duration");
+            for (int i = 0; i < input.length; i++)
+                check(out[4 * i] == input[i], "Changed a source sample");
+            double tone = 0, image = 0, error = 0;
+            for (int i = margin; i < margin + frames; i++) {
+                double sample = out[2 * i], reference = Math.sin(phase * i);
+                check(sample == out[2 * i + 1], "Centre cue drift");
+                tone += sample * reference;
+                image += sample * Math.sin((Math.PI - phase) * i);
+                double residual = sample - amplitude * reference;
+                error += residual * residual;
+            }
+            check(Math.abs(tone * 2 / frames / amplitude - 1) < .0002, "Passband loss at " + hz);
+            check(Math.abs(image / tone) < .0002, "Interpolation image at " + hz);
+            check(Math.sqrt(error / frames) < 2, "Phase or waveform changed at " + hz);
+            // Resume mid-word on an odd frame, straddling multiple mixer blocks.
+            q.prune(origin + 77);
+            short[] resumed = new short[2136];
+            check(q.mix(origin + 77, resumed, resumed.length / 2, 1) == resumed.length / 2,
+                    "Resumed speech length");
+            check(Arrays.equals(resumed, Arrays.copyOfRange(out, 154, 154 + resumed.length)),
+                    "Resumed speech phase");
+        }
+    }
+
     private static void gainAndCutoff() {
         PcmQueue q = new PcmQueue();
         q.addWord(1, 48000, new short[]{32000,-32000}, false);
@@ -109,7 +150,7 @@ public final class PcmQueueTest {
         short[] out = new short[12];
         for (float master : new float[]{0, .5f, 1, 1.5f, 2, 0, 1}) {
             check(q.mix(0, out, 6, 1, master) == 6, "Master changed playback time");
-            double g = master <= 1 ? master : Math.pow(10, master - 1);
+            double g = master;
             double stereo = master <= 1 ? master : 1 + .36 * (master - 1);
             check(out[0] == Math.round(500*g) && out[0] == out[1] && out[2] == Math.round(-500*g),
                     "Mono palace did not follow master");
@@ -182,10 +223,11 @@ public final class PcmQueueTest {
     public static void main(String[] args) throws InterruptedException {
         stereo();
         replay();
+        speechBandwidth();
         gainAndCutoff();
         liveMaster();
         lifecycle();
         concurrentPlayback();
-        System.out.println("PcmQueue: all 6 test groups passed.");
+        System.out.println("PcmQueue: all 7 test groups passed.");
     }
 }

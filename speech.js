@@ -8,27 +8,38 @@
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   const LETTERS=Object.freeze([...'ABCDEFGHIJKLMNOPQRSTUVWXYZΩ']);
   const owns=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
-  // Let the game and all text controls run while the recordings download.
-  // The packaged HTML and Android editions already have the voices in memory.
-  let loadingVoices;
-  function waitForVoices(){
-    if(globalThis.PHYSICS_VOICES)return;
-    if(loadingVoices)return loadingVoices;
-    const script=globalThis.document?.getElementById('voice-bank');
-    if(!script||script.dataset.failed)throw Error('The voice download failed.');
-    loadingVoices=new Promise((resolve,reject)=>{
+  // The solo voice downloads independently. Fetch both extra lanes only
+  // when a three-way trial is requested. Offline builds embed all three.
+  let loadingVoices,loadingHeadphones;
+  function awaitBank(script,lane){
+    if(globalThis.PHYSICS_VOICES?.[lane])return Promise.resolve();
+    if(!script||script.dataset.failed)return Promise.reject(Error('Voice data unavailable'));
+    return new Promise((resolve,reject)=>{
       const timer=setTimeout(finish,45000);
       function finish(){
         clearTimeout(timer);
         script.removeEventListener('load',finish);
         script.removeEventListener('error',finish);
-        if(globalThis.PHYSICS_VOICES)resolve();
+        if(globalThis.PHYSICS_VOICES?.[lane])resolve();
         else reject(Error('The voice download did not finish.'));
       }
       script.addEventListener('load',finish);
       script.addEventListener('error',finish);
-    }).finally(()=>{loadingVoices=null});
-    return loadingVoices;
+    });
+  }
+  function waitForVoices(stereo){
+    const base=globalThis.document?.getElementById('voice-bank');
+    if(!loadingVoices)loadingVoices=awaitBank(base,0).catch(e=>{loadingVoices=null;throw e});
+    if(!stereo||globalThis.PHYSICS_VOICES?.[2])return loadingVoices;
+    if(!loadingHeadphones&&base?.dataset.headphones){
+      const extra=document.createElement('script');
+      extra.src=base.dataset.headphones;
+      loadingHeadphones=awaitBank(extra,2).catch(e=>{extra.remove();loadingHeadphones=null;throw e});
+      document.head.append(extra);
+    }
+    return Promise.all([loadingVoices,loadingHeadphones]).then(()=>{
+      if(!globalThis.PHYSICS_VOICES?.[2])throw Error('Headphone recordings unavailable');
+    });
   }
   const files = new Map();
   const unpack = encoded => {
@@ -45,7 +56,7 @@
       for(let i=0;i<2;i++){
         const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),i?4200:2600);
         try{
-          const url=path==='speech/small-digits.json'?path+'?v=british7':path;
+          const url=path==='speech/small-digits.json'?path+'?v=clear1':path;
           const response=await fetch(url,{signal:controller.signal,priority,cache:'force-cache'});
           if(!response.ok)throw Error('Recording unavailable');
           const bytes=await response.arrayBuffer();
@@ -78,11 +89,10 @@
   let defaultDecoder = null;
   const bound = (value, minimum, maximum, fallback) => Number.isFinite(Number(value)) ? Math.max(minimum, Math.min(maximum, Number(value))) : fallback;
 
-  // The top half of the control is deliberately a stronger speech boost:
-  // 100% = unity; 150% = +10 dB; 200% = +20 dB before peak control.
-  // This is a control scale, not a claim about subjective perceived loudness.
-  const MAX_PREMISE_GAIN = 10;
-  const premiseBoostGain = volume => volume <= 1 ? volume : Math.pow(10, volume - 1);
+  // Keep the percentage linear. The old 10x boost at 200% pushed
+  // ordinary syllables into the peak limiter throughout the sentence.
+  const MAX_PREMISE_GAIN = 2;
+  const premiseBoostGain = volume => volume;
   let premisePeakCurve = null;
   function getPremisePeakCurve() {
     if (premisePeakCurve) return premisePeakCurve;
@@ -184,9 +194,19 @@
     const stride = Math.max(1, Math.floor(sampleRate / 8000));
     let previous = 0, filled = window;
     function copyWindow(position, source, overlap) {
-      for (let i = 0; i < overlap; i++) {
-        const mix = (i + 1) / (overlap + 1);
-        output[position + i] = output[position + i] * (1 - mix) + input[source + i] * mix;
+      // Quiet consonants and breath have low correlation across windows.
+      // A linear splice attenuates their treble every hop. Use a smooth
+      // crossfade compensated for the measured correlation of this overlap.
+      let xy=0, xx=0, yy=0;
+      for(let i=0;i<overlap;i++){
+        const x=output[position+i],y=input[source+i];
+        xy+=x*y;xx+=x*x;yy+=y*y;
+      }
+      const correlation=Math.max(0,Math.min(1,xy/(Math.sqrt(xx*yy)+1e-15)));
+      for(let i=0;i<overlap;i++){
+        const u=(i+1)/(overlap+1), mix=u*u*(3-2*u);
+        const gain=1/Math.sqrt(1-2*mix*(1-mix)*(1-correlation));
+        output[position+i]=gain*((1-mix)*output[position+i]+mix*input[source+i]);
       }
       output.set(input.subarray(source + overlap, source + window), position + overlap);
       filled = position + window;
@@ -226,6 +246,14 @@
     // consonant and its retained safety margin rather than truncating a frame.
     const overlap = Math.max(0, Math.min(window, filled - finalPosition));
     copyWindow(finalPosition, lastSource, overlap);
+    // Keep a single gain for each clip, including any overlapping peaks.
+    let originalPeak=0,peak=0;
+    for(let i=0;i<length;i++)peak=Math.max(peak,Math.abs(output[i]));
+    for(let i=0;i<input.length;i++)originalPeak=Math.max(originalPeak,Math.abs(input[i]));
+    if(peak>originalPeak){
+      const scale=originalPeak/peak;
+      for(let i=0;i<length;i++)output[i]*=scale;
+    }
     return output;
   }
   // Pitch-preserving tempo adjustment used to monopolise the UI thread,
@@ -366,29 +394,67 @@
     return combine(parts, config, decoderContext);
   }
 
-  // Each phrase is a separate high-nibble-first IMA ADPCM stream.
-  // The predictor and step index start at zero on every random access.
-  // This function is also serialised into the pitch-preserving worker.
+  // One independent, lossless 16-bit recording. Each 128-sample block
+  // chooses a first or second difference and a Rice remainder width.
+  // This function also runs inside the pitch-preserving worker.
   function unpackVoice(encoded){
-    const stepTable=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,
-      66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,
-      658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,
-      4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,
-      18500,20350,22385,24623,27086,29794,32767];
-    const advance=[-1,-1,-1,-1,2,4,6,8],raw=atob(encoded);
-    const out=new Float32Array(2*raw.length);
-    let value=0,index=0;
-    for(let i=0;i<out.length;i++){
-      const code=(raw.charCodeAt(i>>1)>>(i%2?0:4))&15;
-      const step=stepTable[index];
-      const change=(step>>3)+(code&4?step:0)+(code&2?step>>1:0)+(code&1?step>>2:0);
-      value=Math.max(-32768,Math.min(32767,value+(code&8?-change:change)));
-      index=Math.max(0,Math.min(88,index+advance[code&7]));
-      out[i]=value/32768;
+    const bytes=atob(encoded);
+    const count=bytes.charCodeAt(0)|(bytes.charCodeAt(1)<<8)|
+      (bytes.charCodeAt(2)<<16)|(bytes.charCodeAt(3)<<24);
+    let offset=4+Math.ceil(count/128),bits=0,left=0;
+    if(count<=0||count>24000*60||offset>=bytes.length)throw Error('Invalid PCM header');
+    function read(n){
+      while(left<n){
+        if(offset>=bytes.length)throw Error('Truncated PCM');
+        bits=(bits<<8)|bytes.charCodeAt(offset++);left+=8;
+      }
+      left-=n;
+      return (bits>>>left)&((1<<n)-1);
+    }
+    const out=new Float32Array(count);
+    let last=0,previous=0;
+    for(let start=0;start<count;start+=128){
+      const header=bytes.charCodeAt(4+(start>>7)),k=header&15;
+      const end=Math.min(start+128,count);
+      for(let i=start;i<end;i++){
+        let q=0;
+        while(!read(1))q++;
+        const code=(q<<k)|read(k);
+        const delta=(code>>>1)^-(code&1);
+        const prediction=header&16?2*last-previous:last;
+        previous=last;
+        last=((prediction+delta)<<16)>>16;
+        out[i]=last/32768;
+      }
     }
     return out;
   }
+  function makeMidpoint(){
+    // Same 63-tap half-band filter as PcmQueue. Even frames are the original
+    // samples. These are the 16 symmetric pairs for the odd frames, normalised
+    // for unity DC gain. The passband ends at 10 kHz, stopband at 14 kHz.
+    const halfBand=[
+      .634322330561,-.205286048619,.116069800013,-.075781620749,
+      .052206900263,-.036610909140,.025644038409,-.017723200396,
+      .011972277783,-.007836651699,.004924970978,-.002938307349,
+      .001638729960,-.000833972634,.000370822242,-.000139159622
+    ];
+    function midpoint(pcm,k){
+      const last=pcm.length-1;
+      if(k===last)return pcm[k];
+      if(pcm.length<32)return (pcm[k]+pcm[k+1])*.5;
+      let sum=0;
+      if(k>=15&&k+16<=last){
+        for(let j=0;j<16;j++)sum+=halfBand[j]*(pcm[k-j]+pcm[k+1+j]);
+      }else{
+        for(let j=0;j<16;j++)sum+=halfBand[j]*(pcm[Math.max(0,k-j)]+pcm[Math.min(last,k+1+j)]);
+      }
+      return sum;
+    }
+    return midpoint;
+  }
   function renderCast(request, cache) {
+    const midpoint=makeMidpoint();
     const {rows, rate, hz, gains, solo, packed, warm, sourceHz} = request;
     function part(id) {
       let item=cache.get(id);
@@ -402,7 +468,12 @@
       const input=pcm?(rate===1?pcm:timeStretch(pcm,sourceHz,rate)):
         new Float32Array(Math.round((id[2]==='.' ? .17 : .08)*sourceHz/rate));
       let output=input;
-      if(hz!==sourceHz){
+      if(hz===sourceHz*2){
+        output=new Float32Array(2*input.length);
+        for(let i=0;i<input.length;i++){
+          output[2*i]=input[i];output[2*i+1]=midpoint(input,i);
+        }
+      }else if(hz!==sourceHz){
         // Convert once before the first use, outside the live audio graph.
         // Cubic interpolation preserves quiet high-frequency consonants.
         output=new Float32Array(Math.round(input.length*hz/sourceHz));
@@ -477,7 +548,7 @@
     if(castWorker!==undefined||typeof Worker==='undefined')return;
     let url;
     try{
-      const code=unpackVoice.toString()+'\n'+timeStretch.toString()+'\n'+renderCast.toString()+'\n'+
+      const code=makeMidpoint.toString()+'\n'+unpackVoice.toString()+'\n'+timeStretch.toString()+'\n'+renderCast.toString()+'\n'+
         'const cache=new Map();onmessage=({data})=>{'+
         'const mixed=renderCast(data,cache);'+
         'postMessage({id:data.id,mixed},mixed.flatMap(r=>[r.left.buffer,r.right.buffer]))};';
@@ -523,7 +594,7 @@
     return tracks[0].premises.map((_,i)=>tracks.map((track,lane)=>phraseKeys(track.premises[i],lane)));
   }
   async function castRows(trial,config,hz,warm=false,words=null){
-    if(!globalThis.PHYSICS_VOICES)await waitForVoices();
+    await waitForVoices(!!trial.tracks);
     const rows=keysFor(trial),packed={};
     for(const id of words||rows.flat(2)){
       packed[id]=id[1]===':'&&/[.,]/.test(id[2])?'':globalThis.PHYSICS_VOICES[id[0]][id.slice(2)];
@@ -596,6 +667,7 @@
   // frame clock even when no page timers, promises or ended events run.
   // Only a vocabulary and cancellable word onsets cross the boundary.
   function installWorldsSampler(){
+    const midpoint=makeMidpoint();
     class WorldsSampler extends AudioWorkletProcessor{
       constructor(){
         super();
@@ -630,6 +702,7 @@
               const t=f-part.start;
               let value;
               if(part.step===1)value=samples[t];
+              else if(part.step===.5)value=(t&1)?midpoint(samples,t>>1):samples[t>>1];
               else{
                 // Short isolated mono clips use their original storage rate.
                 // Cubic interpolation keeps the very last sample in bounds.
@@ -661,7 +734,7 @@
     if(!ctx.audioWorklet||!env.AudioWorkletNode)return false;
     if(!samplerModules.has(ctx)){
       samplerModules.set(ctx,(async()=>{
-        const source="'use strict';("+installWorldsSampler.toString()+")();";
+        const source="'use strict';"+makeMidpoint.toString()+";("+installWorldsSampler.toString()+")();";
         let url;
         try{
           url=env.URL.createObjectURL(new env.Blob([source],{type:'text/javascript'}));
@@ -797,7 +870,7 @@
       return cache(key,clip.samples,clip.sampleRate);
     }
     async function trial(t){
-      if(!globalThis.PHYSICS_VOICES)await waitForVoices();
+      await waitForVoices(t.stereo||!!t.tracks);
       await ready;ensureOpen();
       t=asTracks(t);
       const parts=[],stereo=!!t.tracks;
@@ -1533,6 +1606,6 @@
     return { checkProducer, openMedia, legacyPlayback, openSampler, beginPlayback, pausePlayback, resumePlayback, prepare, prepareTrial, prepareGuide, prepareNumbers, schedulePrepared, playTrial, playGuide, chime, drainOutput, outputDrainMs, audioTime, startLead, getState, setPremiseVolume, cancel, release, dispose, available };
   }
   return Object.freeze({ preload, preloadGuide, createPlayer, buildTrialSequence, decodeClip, normaliseSettings, trimEdgeSilence, timeStretch,
-    phraseKeys, RATES, PREMISE_RATES, LETTERS, SAMPLE_RATE, LEAD_SECONDS, TAIL_SECONDS, CACHE_LIMIT });
+    phraseKeys, unpackVoice, RATES, PREMISE_RATES, LETTERS, SAMPLE_RATE, LEAD_SECONDS, TAIL_SECONDS, CACHE_LIMIT });
 });
 

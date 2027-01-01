@@ -108,6 +108,7 @@ def offline_html():
             or scripts[-1] != 'cross-domain.js'
             or not scripts.index('physics.js') < scripts.index('subjects.js') < scripts.index('rounds.js')):
         raise ValueError(f"Check the local game script list: {scripts}")
+    scripts.insert(scripts.index('speech/physics-voices.js')+1, 'speech/physics-headphones.js')
     html = re.sub(tags, '', html)
     if re.search(r'<script\s+[^>]*src=|<link[^>]*rel="stylesheet"|<img[^>]*src="(?!data:)', html):
         raise ValueError("Offline page still requests an external asset")

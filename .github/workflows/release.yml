@@ -1,0 +1,82 @@
+name: Verify and package A-Levels Relational
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'A-Levels-Relational.html'
+      - 'A-Levels-Relational.zip'
+      - 'A-Levels-Relational.apk'
+      - '**.md'
+permissions:
+  contents: read
+concurrency:
+  group: physics-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify conservation, N-back, speech and Android mixing
+        run: |
+          node --test tests/*.test.js android/tests/bridge.test.js
+          javac -d "$RUNNER_TEMP" android/src/life/poi/alevels/PcmQueue.java android/tests/PcmQueueTest.java
+          java -cp "$RUNNER_TEMP" life.poi.alevels.PcmQueueTest
+      - name: Exercise the online and offline game in Chrome
+        run: |
+          python3 scripts/build-offline.py
+          npm install --prefix "$RUNNER_TEMP/qa" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
+          python3 -m http.server 8198 --bind 127.0.0.1 >/tmp/game-http.log 2>&1 &
+          trap 'kill "$!"' EXIT
+          node tests/browser.cjs
+          node tests/audio-browser.cjs
+          node tests/browser.cjs "file://$PWD/A-Levels-Relational.html"
+          node tests/audio-browser.cjs "file://$PWD/A-Levels-Relational.html"
+      - name: Save mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-check
+          path: /tmp/al-*.png
+          retention-days: 3
+  release:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.repository == 'dream-unity/A-Levels-Relational'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build and verify the three offline formats
+        run: |
+          export WORLDS_OUT="$(mktemp -d)"
+          if [[ ! -e "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.1/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.1'
+          fi
+          bash android/build.sh --test
+          python3 scripts/build-offline.py --check
+          cp "$WORLDS_OUT/game.apk" A-Levels-Relational.apk
+          unzip -t A-Levels-Relational.zip
+      - name: Publish the verified revision and downloads together
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- A-Levels-Relational.{html,zip,apk}
+          if ! git diff --cached --quiet; then
+            git commit -m 'Package the verified browser and Android editions'
+          fi
+          git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/web-release

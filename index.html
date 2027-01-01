@@ -1,15 +1,398 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>A-Levels</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#080e1b">
+<title>A-Levels Relational · Physics Level 1</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css?v=worlds1">
+<link rel="stylesheet" href="worlds.css?v=physics1">
+  <script defer src="physics.js?v=physics1"></script>
+  <script defer src="guided.js?v=physics1"></script>
+  <script defer src="rounds.js?v=physics1"></script>
+  <script defer src="portable-opus.js?v=physics1"></script>
+  <script defer src="live-media.js?v=physics1"></script>
+  <script defer src="speech/physics-voices.js?v=physics1"></script>
+  <script defer src="speech.js?v=physics1"></script>
+  <script defer src="cross-domain.js?v=physics1"></script>
+  <script type="speculationrules">
+  {"prefetch":[{"source":"document","where":{"selector_matches":"a.brand[href], a.back-link[href]"},"eagerness":"moderate"}]}
+  </script>
   <style>
-    body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; background: #ebe4d5; color: #262821; }
-    h1 { font: 400 clamp(2.5rem, 8vw, 5rem) Georgia, serif; }
+    .cross .site-header{max-width:none;flex-wrap:nowrap;padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+    .cross .brand{min-width:0}
+    .cross .brand img{flex:none}
+    .cross .brand span{overflow-wrap:anywhere}
+    @media(min-width:720px){.cross .site-header{padding-inline:max(4vw,env(safe-area-inset-left)) max(4vw,env(safe-area-inset-right))}}
+    @media(max-width:440px){.cross .brand{font-size:18px;gap:6px}}
+    @media(max-width:350px){.cross .brand img{display:none}}
+    #open-training{display:flex;align-items:center;gap:15px;margin:0 0 22px;padding:15px 20px;border:1px solid #4385b9;border-radius:16px;color:white;background:linear-gradient(110deg,#103e6a,#155c92 62%,#1876b0);box-shadow:inset 0 1px #ffffff14}
+    #open-training:hover{border-color:#92d8ff;text-decoration:none;filter:brightness(1.09)}
+    #open-training strong{display:block;font-size:clamp(17px,3vw,21px);line-height:1.35;letter-spacing:-.02em}
+    #open-training small{color:#def2ff;margin-top:3px;line-height:1.4}
+    #open-training svg{flex:none;width:42px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+    #open-training .next{margin-left:auto;width:22px}
+    @media(max-width:520px){#open-training{padding:14px;gap:6px}#open-training .number-icon{display:none}}
+    .in-sentience{overflow:hidden}
+    .in-sentience .site-header,.in-sentience #app,.in-sentience #toast{display:none}
+    #number-room,#number-room iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#f5f9fd;color:#124f8c}
+    #number-room{display:grid;align-content:center;justify-items:center;gap:16px;padding:20px;text-align:center}
+    #number-room a{color:#124f8c;text-decoration:underline;padding:12px}
+  </style>
+  <style id="download-styles">
+    .downloads{display:flex;align-items:stretch;position:relative;flex:none;font-size:14px;color:var(--accent)}
+    .download-game,.downloads summary{display:flex;align-items:center;justify-content:center;min-height:44px;background:#102930;border:1px solid var(--edge);color:var(--accent)}
+    .download-game{border-radius:12px 0 0 12px;gap:8px;padding:0 14px;font-weight:650}
+    .download-game:hover,.downloads summary:hover,.downloads details[open] summary{background:#1b3e46;text-decoration:none}
+    .downloads details{border:none;padding:0;margin:0}
+    .downloads summary{list-style:none;border-radius:0 12px 12px 0;border-left:0;width:44px}
+    .downloads summary::-webkit-details-marker{display:none}
+    .downloads details[open] summary svg{transform:rotate(180deg)}
+    .download-panel{position:absolute;z-index:12;right:0;top:calc(100% + 8px);width:min(326px,calc(100vw - 36px));max-height:70vh;overflow:auto;padding:14px;background:#101d30;border:1px solid #3c536a;border-radius:15px;box-shadow:0 12px 36px #02091399}
+    .download-panel p{margin:0 4px 8px;font-size:13px;color:var(--muted)}
+    .download-panel a,.download-panel button{display:flex;align-items:center;justify-content:space-between;min-height:44px;width:100%;text-align:left;background:transparent;border:none;border-radius:8px;font-weight:600;padding:8px;color:var(--accent)}
+    .download-panel a:hover,.download-panel button:hover{background:#1c3044;text-decoration:none}
+    .download-panel span{color:var(--muted);font-weight:400;font-size:13px}
+    .download-panel input{font-size:16px;width:100%}
+    @media(max-width:440px){.download-game{gap:5px;font-size:13px;padding-inline:10px}}
   </style>
 </head>
-<body>
-  <main><h1>A-Levels</h1></main>
+<body class="cross">
+<header class="site-header">
+  <a class="brand" href="./"><img width="28" height="28" alt="" src="mark.svg"> <span>A-Levels <em>Relational</em></span></a>
+  <!-- Downloads -->
+  <div class="downloads">
+    <a class="download-game" href="A-Levels-Relational.zip?v=physics1" download="A-Levels-Relational.zip" target="_blank" rel="noopener" aria-label="Download A-Levels Relational for offline play (ZIP)" title="Download offline game with audio · ZIP">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span id="download-label">Download</span>
+    </a>
+    <details>
+      <summary aria-label="More download and sharing options" title="More download and sharing options"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div class="download-panel">
+        <a id="game-apk" href="A-Levels-Relational.apk?v=physics1" download="A-Levels-Relational.apk" target="_blank" rel="noopener">Android app <span>Test APK 1.0 · Android 8+</span></a>
+        <p>For locked-screen play, install the Android app directly from this site. Includes both games, all voices and headset controls. Use an up-to-date Android System WebView. Test builds have separate signatures. Export history before replacing one.</p>
+        <p>For browser play, open the HTML or extract the ZIP. Android can suspend browser audio when locked.</p>
+        <a id="game-zip" href="A-Levels-Relational.zip?v=physics1" download="A-Levels-Relational.zip" target="_blank" rel="noopener">Download ZIP <span>9.3 MB</span></a>
+        <a id="game-html" href="A-Levels-Relational.html?v=physics1" download="A-Levels-Relational.html" target="_blank" rel="noopener"><b>Download HTML</b> <span>13.8 MB</span></a>
+        <p>If the HTML opens as a preview, use the ZIP. Both browser downloads include the full game and voices.</p>
+        <button type="button" id="share-game" hidden>Share download link</button>
+        <button type="button" id="copy-game">Copy download link</button>
+        <input id="download-url" aria-label="ZIP download link" readonly hidden>
+        <span id="download-status" role="status"></span>
+      </div>
+    </details>
+  </div>
+  <!-- End downloads -->
+</header>
+<main id="app">
+  <noscript>Enable JavaScript to play A-Levels Relational.</noscript>
+  <section id="setup">
+    <nav class="session-nav"><a class="back-link" href="/emergent-imagination/">‹ Back to worlds</a><span class="overline">Da Vinci method</span></nav>
+    <h1>Physics <em>Level 1</em></h1>
+    <p class="lead" id="intro">Picture the energy moving between devices. Decide whether this premise and the one N trials back can both be true.</p>
+    <a id="open-training" href="#sentience" aria-labelledby="sentience-label" aria-describedby="sentience-description">
+      <svg class="number-icon" viewBox="0 0 42 42" stroke-width="1.8" aria-hidden="true">
+        <rect x="1" y="1" width="40" height="40" rx="11" fill="#ffffff12" stroke="#99d9ff80"/>
+        <path d="M8 18l3-3v12m6-9a3 3 0 0 1 6 0c0 3-6 6-6 9h6m5-12h6l-4 5c6-1 6 8 0 7l-2-1"/>
+      </svg>
+      <span><strong id="sentience-label">Open Sentience n-back</strong>
+        <small id="sentience-description">Single voice or three-way headphones · Scored or listening</small></span>
+      <svg class="next" viewBox="0 0 24 24" stroke-width="2.4" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+    </a>
+    <form id="options" class="panel stack">
+      <div class="quick-start"><span id="short" class="small"></span><button class="primary" type="submit">Start session</button></div>
+      <button id="quick-flow" type="button" hidden>Play continuously · skip the thinking pause</button>
+      <label class="check-row" id="guided-option" for="guided">
+        <span><strong>Original ten trials</strong>
+          <small id="round-mode">Leave off for fresh premises. Turn on to replay the original 1-back sequence.</small>
+        </span>
+        <input id="guided" type="checkbox" aria-controls="pattern-options">
+      </label>
+      <div class="grid3" id="pattern-options">
+        <div class="field"><label for="n">N-back level</label><select id="n"></select></div>
+        <div class="field" id="count-option"><label for="count">Premises per trial</label><select id="count"></select></div>
+        <div class="field"><label for="links">Shared letters</label><select id="links">
+          <option value="mixed">Mixed · 1–3</option><option value="1">1 letter</option>
+          <option value="2">2 letters</option><option value="3">3 letters</option></select></div>
+      </div>
+      <div id="headphone-box">
+        <label for="stereo" class="check-row" id="stereo-option">
+          <span><strong>Three-way headphone mode</strong>
+            <small>Hear one part on the left, one in the centre and one on the right. Combine all three into one premise.</small>
+          </span>
+          <input id="stereo" type="checkbox" aria-controls="headphone-test">
+        </label>
+        <div id="premise-tempo">
+          <div class="tempo-row">
+            <label for="premise-rate">Premise speed</label>
+            <div class="tempo-step">
+              <button type="button" id="premise-slower" aria-label="Slow premises by 0.05×">−</button>
+              <select id="premise-rate" aria-describedby="tempo-help"></select>
+              <button type="button" id="premise-faster" aria-label="Speed up premises by 0.05×">+</button>
+            </div>
+          </div>
+          <div class="tempo-picks" role="group" aria-label="Quick premise speeds">
+            <button type="button" data-tempo="0.4">0.4×</button>
+            <button type="button" data-tempo="0.5">0.5×</button>
+            <button type="button" data-tempo="0.65">0.65×</button>
+            <button type="button" data-tempo="0.8">0.8×</button>
+            <button type="button" data-tempo="1">1×</button>
+          </div>
+          <small id="tempo-help"></small>
+        </div>
+        <div id="tempo-home" hidden></div>
+        <div id="headphone-test" hidden>
+          <div class="sound-heading"><strong>Try one premise</strong></div>
+          <div class="sound-grid" id="sound-solos"></div>
+          <div class="sound-actions">
+            <button type="button" id="stereo-demo" aria-describedby="sound-note">Hear all three together</button>
+          </div>
+          <small id="sound-note" role="status"></small>
+          <div class="sound-grid sound-levels" role="group" aria-label="Voice volumes">
+            <label for="gainLeft">Left volume<select id="gainLeft"></select></label>
+            <label for="gainCentre">Centre volume<select id="gainCentre"></select></label>
+            <label for="gainRight">Right volume<select id="gainRight"></select></label>
+          </div>
+          <small id="sound-count"></small>
+          <label class="check-row" id="android-output" for="androidMedia" hidden>
+            <span><strong id="media-name">Use Android’s media player</strong>
+              <small>Keep this on for locked-screen play. Turning it off sends sound directly to your headphones and may interrupt background sessions.</small>
+            </span>
+            <input type="checkbox" id="androidMedia">
+          </label>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="probability">Whole-trial match (%)</label><input type="number" id="probability" step="any" min="0" max="100" required inputmode="decimal"></div>
+        <div class="field"><label for="mode">Letter worlds</label><select id="mode"><option value="free">Invent my own each trial</option><option value="key">Use my letter key</option><option value="shuffle">Shuffle my worlds each trial</option><option value="round">Shuffle once per round</option></select></div>
+      </div>
+      <div id="key-panel" hidden>
+        <details><summary>Edit my letter worlds</summary>
+          <p class="small">Choose a vivid setting from a different field for each letter. In shuffle mode these worlds change letters each trial.</p>
+          <div class="world-list" id="key"></div>
+          <button type="button" class="small-btn" id="restore">Restore example worlds</button>
+        </details>
+        <label class="check-row" for="readKey"><span>Speak world cues first <small>Uses your device voice for the letter key.</small></span><input type="checkbox" id="readKey"></label>
+      </div>
+      <p class="small" id="rule"></p>
+      <details class="instructions" id="how">
+        <summary>How to play</summary>
+        <ol class="method">
+          <li><strong>Picture the mechanism.</strong> Give each letter a vivid setting. Imagine one transfer carrying energy from one setting into the next. Keep the devices and their roles intact.</li>
+          <li><strong>Track the split.</strong> Use the stated transfers. Heat, stored energy and useful work must account for the input. Try thinking in equal parts.</li>
+          <li><strong>Compare only the pair.</strong> At 1-back compare trials 1 and 2, then 2 and 3. At 2-back compare 1 and 3, then 2 and 4. Always use the newest premise again, even after a contradiction.</li>
+          <li><strong>Judge in your mind.</strong> A match means both premises can be true together. With several premises, compare each to the same position. All must fit. With headphones, combine the three voices into one premise.</li>
+          <li><strong>Recall the route.</strong> At each Imagi Loci stop, reconstruct one transfer before opening the trial review. Expand each comparison to see the reasoning.</li>
+        </ol>
+        <h3>Try a 1-back pair</h3>
+        <div id="comparison"></div>
+        <details><summary>Check the transfer</summary><p id="worked"></p></details>
+      </details>
+      <h3>Timing</h3>
+      <div class="grid2">
+        <div class="field"><label for="cadence">Trial timing</label><select id="cadence"><option value="after">Time after narration</option><option value="starts">Time between trial starts</option><option value="manual">Untimed · advance by hand</option></select></div>
+        <div class="field" id="interval-field"><label for="interval">Seconds per trial</label><input id="interval" type="number" inputmode="decimal" min="0" max="300" step="any" required><div class="quick-times" id="presets"></div></div>
+      </div>
+      <p class="small" id="timing"></p>
+      <div class="round-settings">
+        <div class="field"><label for="duration">Session duration</label><select id="duration"></select></div>
+        <div class="field"><label for="trialsPerRound">Imagi Loci after set trials</label>
+          <input id="trialsPerRound" type="number" inputmode="numeric" min="1" step="1" max="9007199254740991" required aria-describedby="round-help">
+        </div>
+        <div class="field"><label for="loci">Imagi Loci duration</label><select id="loci"></select></div>
+      </div>
+      <div class="round-help"><span class="small" id="round-help" aria-live="polite"></span><button type="button" class="small-btn" id="autoTrials" hidden></button></div>
+      <p class="small" id="session-help"></p>
+      <p class="small" id="lock-help"></p>
+      <button class="small-btn" type="button" id="lock-adapt" hidden>Use locked-screen settings</button>
+      <label class="check-row" for="carry"><span>Carry N-back across rounds<small>Leave off for a fresh warm-up each round. Imagi Loci never counts as a trial.</small></span><input id="carry" type="checkbox"></label>
+      <div id="palace-box">
+        <label for="palaceNumbers" class="check-row">
+          <span><strong>Play Sentience n-back during Imagi Loci</strong>
+            <small>Pair each number sequence with a scene on your route. A-Levels Relational resumes when the palace timer ends.</small>
+          </span>
+          <input type="checkbox" id="palaceNumbers" aria-controls="palace-options">
+        </label>
+        <p class="small" id="palace-load" role="status" hidden></p>
+        <fieldset id="palace-options" hidden disabled>
+          <legend>Sentience n-back</legend>
+          <p class="small" id="palace-summary"></p>
+          <label class="check-row" for="pal-listening"><span>Listening mode<small>Answer in your mind. Switch off for scored Match and No Match responses.</small></span><input type="checkbox" id="pal-listening"></label>
+          <div class="trio-setup">
+<label class="trio-switch" for="pal-stereo"><input type="checkbox" id="pal-stereo" aria-controls="pal-trio-options"><span>Three-way headphone mode<small>Three voices at once, one digit each on the left, in the centre and on the right.</small></span></label>
+<div id="pal-trio-options" hidden>
+<div class="trio-fields">
+<div><label for="pal-trios">Trios per trial</label><select id="pal-trios"><option value="1">1 trio</option><option value="2">2 trios</option><option value="3">3 trios</option><option value="4">4 trios</option><option value="5">5 trios</option><option value="6">6 trios</option></select></div>
+<div><label for="pal-rule">Matching rule</label><select id="pal-rule"><option value="any">Any channel</option><option value="all">All three channels</option><option value="individual">Score each channel</option></select></div>
+</div>
+<p class="trio-help" id="pal-trio-rule"></p>
+<div class="trio-levels"><div><label for="pal-leftLevel">Left volume</label><select id="pal-leftLevel"><option value="50">50%</option><option value="65">65%</option><option value="80">80%</option><option value="90">90%</option><option value="100" selected>100%</option><option value="110">110%</option></select><button type="button" id="pal-solo0" aria-label="Hear left alone">Hear left</button></div><div><label for="pal-centreLevel">Centre volume</label><select id="pal-centreLevel"><option value="50">50%</option><option value="65">65%</option><option value="80">80%</option><option value="90">90%</option><option value="100" selected>100%</option><option value="110">110%</option></select><button type="button" id="pal-solo1" aria-label="Hear centre alone">Hear centre</button></div><div><label for="pal-rightLevel">Right volume</label><select id="pal-rightLevel"><option value="50">50%</option><option value="65">65%</option><option value="80">80%</option><option value="90">90%</option><option value="100" selected>100%</option><option value="110">110%</option></select><button type="button" id="pal-solo2" aria-label="Hear right alone">Hear right</button></div></div>
+<button type="button" class="trio-together" id="pal-together">Hear all three · 7 / 3 / 9</button>
+<p class="trio-help">Warm alto on the left, gentle baritone in the centre and bright soprano on the right. Turn off mono audio on your device if either side plays in both ears.</p>
+</div>
+<p class="trio-help" id="pal-trio-error" role="status" hidden>Couldn’t load the three voices. Reload the game or open the latest download.</p>
+</div>
+          <div class="grid2" id="palace-fields">
+            <div class="field"><label for="pal-n">Number n-back level</label><select id="pal-n"></select></div>
+            <div id="pal-mono-count" class="field"><label for="pal-count">Numbers per trial</label><select id="pal-count"></select></div>
+            <div class="field" id="pal-pace"><label for="pal-seconds">Seconds per trial</label><input id="pal-seconds" type="number" required min="1" max="300" step="any" inputmode="decimal"><small>1–300 seconds between starts. Each sequence finishes in full.</small></div>
+            <div class="field" id="pal-window"><label for="pal-response">Trial response time</label><select id="pal-response"></select></div>
+            <div class="field"><label for="pal-probability">Match probability</label><select id="pal-probability"></select></div>
+            <div class="field"><label for="pal-interference">Cognitive interference</label><select id="pal-interference"></select></div>
+            <div class="field"><label for="pal-volume">Number volume</label><select id="pal-volume"></select><small>Relative to master volume. Choose 100% for the loudest numbers.</small></div>
+            <div class="field"><label for="pal-rate">Number speech speed</label><select id="pal-rate"></select></div>
+            <div class="field"><label id="pal-spacing-label" for="pal-spacing">Time between numbers</label><select id="pal-spacing"></select></div>
+          </div>
+          <div class="grid2">
+            <label class="check-row" for="pal-speak">Speak stimuli<input type="checkbox" id="pal-speak"></label>
+            <label class="check-row" for="pal-audioOnly">Audio-only display<input type="checkbox" id="pal-audioOnly"></label>
+            <label class="check-row" for="pal-keyboard">Keyboard controls<input type="checkbox" id="pal-keyboard"></label>
+            <label class="check-row" for="pal-haptic">Haptics<input type="checkbox" id="pal-haptic"></label>
+          </div>
+          <p class="small" id="pal-help"></p>
+          <div class="actions"><button type="button" class="small-btn" id="pal-test">Test number speech</button><span class="small" role="status" id="pal-test-status"></span></div>
+        </fieldset>
+      </div>
+      <h3>Narration</h3>
+      <div class="grid2">
+        <div class="field"><label for="voice">Premise voice</label><select id="voice"><option value="recorded">Built-in English</option><option value="device">Device voice</option><option value="off">Text only</option></select><strong class="small" id="recorded-label" hidden>Three headphone voices</strong></div>
+        <div class="field"><label for="guide">Imagi Loci cue</label><select id="guide"><option value="heart">Heart · American English</option><option value="emma">Emma · British English</option><option value="device">Device voice</option><option value="off">Silent</option></select></div>
+        <div class="field"><label for="rate">Digit and cue speed</label><select id="rate"></select><small>Applies to optional digits, spoken letter keys and the Imagi Loci cue.</small></div>
+        <div class="field" id="gap-option"><label for="gap">Pause between premises</label><select id="gap"></select></div>
+      </div>
+      <div id="master">
+        <label for="volume">Master volume <output id="percent" for="volume"></output></label>
+        <div class="slider"><input type="range" id="volume" min="0" max="200" step="1"><button type="button" class="small-btn" id="mute">Mute</button></div>
+        <small id="volume-help">Controls the premises, digits, cue and Imagi Loci numbers. Above 100% boosts recorded speech.</small>
+      </div>
+      <div id="master-home"></div>
+      <label class="check-row" for="hide"><span>Eyes-free imagination<small>Conceal the prompt while you think. Reveal it at any time.</small></span><input type="checkbox" id="hide"></label>
+      <h3>Number N-back <span class="small">Optional</span></h3>
+      <div class="grid2">
+        <label class="check-row" for="prefix">Number before each premise<input id="prefix" type="checkbox"></label>
+        <label class="check-row" for="suffix">Number after each premise<input id="suffix" type="checkbox"></label>
+      </div>
+      <div class="field" id="digits-panel" hidden><label for="digits">Number volume</label><select id="digits"></select><small>Digits 1–9 are independent. Compare each with the same position in its own stream N trials back. Match probability applies only to the premises.</small></div>
+      <button type="button" id="preview">Test audio</button>
+      <p id="feedback" class="small" role="status"></p>
+      <button class="primary" id="start">Begin A-Levels Relational</button>
+      <p class="small">Each round ends with Imagi Loci. Rounds repeat until the session ends. Answer physics comparisons in your mind.</p>
+    </form>
+    <aside class="panel">
+      <details id="history"><summary>Training history</summary><div id="recents"></div></details>
+      <p class="small">This browser saves your settings and recent sessions. <a href="speech/credits.html?v=player3" target="_blank" rel="noopener">Voice credits ↗</a></p>
+    </aside>
+  </section>
+  <section id="playing" hidden>
+    <nav class="session-nav"><button class="small-btn" data-do="back">‹ Back to settings</button><span class="small" id="sessionTime"></span></nav>
+    <div class="small" id="lock-progress" role="status" style="color:var(--mint);text-align:right;margin:.3rem 0" hidden></div>
+    <div id="live-tempo"></div>
+    <div id="trial"></div>
+    <div id="live"></div>
+  </section>
+  <section id="done" hidden></section>
+</main>
+<section id="number-room" aria-label="Sentience n-back" data-page="sentience.html?v=mix12" hidden>
+  <p id="number-status" role="status">Opening Sentience n-back…</p>
+  <a id="number-return" href="#">‹ Back to A-Levels Relational</a>
+</section>
+<div id="toast" role="status"></div>
+
+
+
+
+
+<script id="download-actions">
+(() => {
+  const group=document.querySelector('.downloads'), menu=group.querySelector('details');
+  const android=navigator.userAgentData?.platform==='Android'||/Android/i.test(navigator.userAgent||'');
+  const target=document.getElementById(android?'game-apk':'game-zip');
+  const url=target.href, field=document.getElementById('download-url');
+  if(android){
+    const primary=group.querySelector('.download-game');
+    primary.href=url;
+    primary.download=target.download;
+    primary.title='Install A-Levels Relational for Android · Direct APK download';
+    primary.setAttribute('aria-label',primary.title);
+    document.getElementById('download-label').textContent='Android APK';
+    field.setAttribute('aria-label','Android app download link');
+  }
+  const share=document.getElementById('share-game'), status=document.getElementById('download-status');
+  // Some in-app browsers preview a large HTML link or give no indication
+  // that it is loading. Fetch only on request, then offer a local Save link
+  // so a browser requiring a fresh tap never has to download it twice.
+  const html=document.getElementById('game-html'),label=html.querySelector('b');
+  const original=html.href;
+  let request,local,expiry;
+  function release(){
+    clearTimeout(expiry);
+    request?.abort();request=null;
+    if(local)URL.revokeObjectURL(local);
+    local=null;
+    html.href=original;html.target='_blank';
+    html.removeAttribute('aria-busy');
+    label.textContent='Download HTML';
+    status.textContent='';
+  }
+  if(window.fetch&&window.AbortController&&window.URL?.createObjectURL&&window.Blob?.prototype.text){
+    html.addEventListener('click',async event=>{
+      if(local||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
+      event.preventDefault();
+      if(request)return;
+      const task=request=new AbortController();
+      const limit=setTimeout(()=>task.abort(),180000);
+      html.setAttribute('aria-busy','true');
+      label.textContent='Preparing HTML…';
+      status.textContent='Loading the game and all voices. Keep this page open.';
+      try{
+        const response=await fetch(original,{mode:'same-origin',signal:task.signal});
+        if(!response.ok)throw Error('Offline game unavailable');
+        const file=await response.blob();
+        if(!file.type.startsWith('text/html')||
+            !(await file.slice(0,512).text()).includes('A-Levels Relational · Offline')||
+            !(await file.slice(-128).text()).trimEnd().endsWith('</html>'))throw Error('Incomplete offline game');
+        if(request!==task)return;
+        local=URL.createObjectURL(file);
+        html.href=local;html.removeAttribute('target');
+        label.textContent='Save HTML';
+        status.textContent='File ready. If the download didn’t start, tap Save HTML.';
+        expiry=setTimeout(release,180000);
+        html.click();
+      }catch{
+        if(request!==task)return;
+        label.textContent='Retry HTML';
+        status.textContent='Couldn’t load the full game. Retry or download the ZIP with the same HTML inside.';
+      }finally{
+        clearTimeout(limit);
+        if(request===task){request=null;html.removeAttribute('aria-busy')}
+      }
+    });
+    window.addEventListener('pagehide',release);
+  }
+  function showLink(){
+    field.value=url;field.hidden=false;field.focus();field.select();
+    status.textContent='Select and copy the link above.';
+  }
+  document.getElementById('copy-game').onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(url);
+      status.textContent=android?'Android app link copied.':'ZIP link copied.';
+    }catch{showLink()}
+  };
+  if(navigator.share){
+    share.hidden=false;
+    share.onclick=async()=>{
+      try{await navigator.share({title:'A-Levels Relational',url})}
+      catch(error){if(error.name!=='AbortError')showLink()}
+    };
+  }
+  menu.addEventListener('toggle',()=>{if(!menu.open){field.hidden=true;status.textContent=''}});
+  document.addEventListener('click',event=>{if(!menu.contains(event.target))menu.open=false});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&menu.open){menu.open=false;menu.querySelector('summary').focus()}
+  });
+})();
+</script>
 </body>
 </html>

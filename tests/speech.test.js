@@ -1,0 +1,61 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const physics=require('../physics.js');
+const guided=require('../guided.js');
+const rounds=require('../rounds.js');
+const speech=require('../speech.js');
+require('../speech/physics-voices.js');
+
+test('All 27 device labels, including possessives, have distinct recordings on each channel',()=>{
+  for(let lane=0;lane<3;lane++){
+    const clips=new Set();
+    for(const l of rounds.LETTERS){
+      for(const suffix of ['', '’s']){
+        const key=l+suffix.replace('’',"'");
+        assert.deepEqual(speech.phraseKeys(l+suffix,lane),[lane+':'+key]);
+        const data=globalThis.PHYSICS_VOICES[lane][key];
+        assert.ok(data.length>100);
+        clips.add(data);
+      }
+    }
+    assert.equal(clips.size,2*rounds.LETTERS.length);
+  }
+});
+
+test('Recorded vocabulary reproduces each fraction, device and ratio in order',()=>{
+  let seed=792;
+  const rng=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
+  const check=(line,lane)=>{
+    const keys=speech.phraseKeys(line,lane);
+    assert.ok(keys.every(k=>k.startsWith(lane+':')));
+    const spoken=keys.map(k=>k.slice(2)).join(' ').replace(/ ([,.])/g,'$1');
+    const expected=line.replaceAll('’',"'").replace(/\b[A-Z][a-z]+/g,w=>w.toLowerCase());
+    assert.equal(spoken,expected);
+  };
+  function verify(row){
+    check(row.text,0);
+    row.clauses.forEach(check);
+  }
+  guided.forEach(verify);
+  for(const links of ['mixed',1,2,3])for(const rate of [0,1]){
+    physics.generate({count:600,n:3,rate,links,rng,alphabet:rounds.LETTERS.join('')}).forEach(verify);
+  }
+});
+
+test('Pitch-preserving narration renders non-silent PCM and respects speed and gaps',async()=>{
+  const decoder={sampleRate:16000,decodeAudioData(){throw Error('Physics narration should use local samples')}};
+  const read=(premises,premiseRate,gap=0)=>speech.buildTrialSequence({premises},{premiseRate,gap},decoder);
+  const sample=guided.slice(0,2);
+  const normal=await read(sample,1);
+  const fast=await read(sample,1.8,.5);
+  const slow=await read(sample,.25,.5);
+  assert.equal(normal.markers.length,2);
+  assert.equal(fast.markers[1].start-fast.markers[0].end,.5);
+  assert.ok(Math.abs((fast.duration-.5)*1.8-normal.duration)<.01);
+  assert.ok(Math.abs((slow.duration-.5)*.25-normal.duration)<.01);
+  for(const item of [normal,fast,slow]){
+    const peak=item.samples.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
+    assert.ok(peak>.1&&peak<=1);
+  }
+});

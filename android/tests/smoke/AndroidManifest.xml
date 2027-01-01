@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="life.poi.alevels.smoke">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <application android:testOnly="true" android:label="A-Levels screen-off test">
+        <service android:name=".MixProbe" android:foregroundServiceType="mediaPlayback"
+            android:exported="true" android:permission="android.permission.DUMP"/>
+    </application>
+    <instrumentation android:name=".Smoke" android:targetPackage="life.poi.alevels" />
+</manifest>

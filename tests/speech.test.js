@@ -64,3 +64,11 @@ test('Pitch-preserving narration renders non-silent PCM and respects speed and g
     assert.ok(peak>.1&&peak<=1);
   }
 });
+
+test('Guided trials use continuous 24 kHz readings for mono and each of three headphone lanes',()=>{
+  assert.equal(globalThis.PHYSICS_VOICE_HZ,24000);
+  for(const row of guided){
+    assert.equal(speech.phraseKeys(row.text).length,1);
+    row.clauses.forEach((line,lane)=>assert.equal(speech.phraseKeys(line,lane).length,1));
+  }
+});

@@ -15,7 +15,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  voices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [0, 1, 2]
+    outputs:
+      rebuild: ${{ steps.check.outputs.rebuild }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check whether the speech sources have changed
+        id: check
+        run: |
+          if ! python3 scripts/build-voices.py . check; then
+            echo 'rebuild=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.rebuild == 'true'
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        if: steps.check.outputs.rebuild == 'true'
+        id: recordings
+        with:
+          path: ${{ runner.temp }}/voice/${{ matrix.lane }}
+          key: en-gb-${{ matrix.lane }}-${{ hashFiles('scripts/build-voices.py', 'guided.js', 'subjects.js', 'physics.js') }}
+      - name: Render the British English voice
+        if: steps.check.outputs.rebuild == 'true' && steps.recordings.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --quiet --only-binary=:all: numpy==2.2.6 onnxruntime==1.23.2
+          python3 scripts/build-voices.py "$RUNNER_TEMP/voice" ${{ matrix.lane }}
+      - uses: actions/upload-artifact@v6
+        if: steps.check.outputs.rebuild == 'true'
+        with:
+          name: en-gb-${{ matrix.lane }}
+          path: ${{ runner.temp }}/voice/${{ matrix.lane }}
+          retention-days: 3
   verify:
+    needs: voices
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -25,6 +66,30 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - uses: actions/download-artifact@v5
+        if: needs.voices.outputs.rebuild == 'true'
+        with:
+          pattern: en-gb-*
+          path: ${{ runner.temp }}/readings
+      - name: Pack all voices, digits and playback rates
+        if: needs.voices.outputs.rebuild == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/packer"
+          "$RUNNER_TEMP/packer/bin/pip" install --quiet --only-binary=:all: numpy==2.2.6
+          source "$RUNNER_TEMP/packer/bin/activate"
+          cd "$RUNNER_TEMP/readings"
+          for lane in 0 1 2; do mv "en-gb-$lane" "$lane"; done
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/build-voices.py "$RUNNER_TEMP/readings" combine
+      - uses: actions/upload-artifact@v6
+        with:
+          name: narration
+          path: |
+            speech/physics-voices.js
+            speech/small-digits.json
+            speech/sentience-numbers.js
+            speech/trio-*.js
+          retention-days: 3
       - name: Verify conservation, N-back, speech and Android mixing
         run: |
           node --test tests/*.test.js android/tests/bridge.test.js
@@ -63,6 +128,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/download-artifact@v5
+        with:
+          name: narration
+          path: speech
       - name: Build and verify the three offline formats
         run: |
           export WORLDS_OUT="$(mktemp -d)"
@@ -77,7 +146,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- A-Levels-Relational.{html,zip,apk}
+          git add -- A-Levels-Relational.{html,zip,apk} speech/{physics-voices.js,small-digits.json,sentience-numbers.js,trio-*.js}
           if ! git diff --cached --quiet; then
             git commit -m 'Package the verified browser and Android editions'
           fi

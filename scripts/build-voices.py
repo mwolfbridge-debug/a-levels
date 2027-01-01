@@ -1,156 +1,379 @@
 #!/usr/bin/env python3
-"""Bake the four A-level subjects' English narration with local CMU Flite voices.
-
-Run from a Debian/Ubuntu machine with libflite1, Node and Python 3.11/3.12.
-Python 3.13+ can use the audioop-lts package. No cloud TTS or network needed.
-"""
+"""Generate the offline British English readings. See README.md for commands."""
 from pathlib import Path
+import argparse
 import base64
-import ctypes as C
+import hashlib
 import json
 import re
 import string
 import subprocess
-import tempfile
 import warnings
 import wave
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DeprecationWarning)
-    import audioop
-
 ROOT = Path(__file__).resolve().parents[1]
 BANK = ROOT / "speech/physics-voices.js"
-VOICES = ("slt", "rms", "awb")
-HZ = 16000
-MAX_WORDS = 6
+VOICES = ('bf_emma', 'bf_isabella', 'bf_alice')
+HZ = 24000
+# The graph carries its own phoneme vocabulary. Only the finished speech is shipped.
+ASSETS = {
+    "kokoro-v1.0.onnx": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
+    "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+}
+SOURCE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
+# Kokoro British phones. Capital labels always use their letter names. In
+# particular the device A must never become the unstressed article 'a'.
+LABELS = 'ˈA bˈiː sˈiː dˈiː ˈiː ˈɛf ʤˈiː ˈAʧ ˈI ʤˈA kˈA ˈɛl ˈɛm ˈɛn ˈQ pˈiː kjˈuː ˈɑː ˈɛs tˈiː jˈuː vˈiː dˈʌbəljuː ˈɛks wˈI zˈɛd Qmˈɛɡə'
+WORDS = dict(zip(string.ascii_uppercase + 'Ω', LABELS.split(), strict=True))
+for label, phones in list(WORDS.items()):
+    WORDS[label + "'s"] = phones + ('ɪz' if label in 'HSX' else 's' if label == 'F' else 'z')
+
+LEXICON = """
+a ə
+accelerates ɐksˈɛləɹAts
+accelerating ɐksˈɛləɹAtɪŋ
+and ænd
+area ˈɛəɹiə
+as æz
+battery bˈætəɹi
+becomes bɪkˈʌmz
+between bɪtwˈiːn
+blocks blˈɒks
+brake bɹˈAk
+capacitor kəpˈæsɪtə
+carbon kˈɑːbən
+charges ʧˈɑːʤɪz
+compresses kəmpɹˈɛsɪz
+compressing kəmpɹˈɛsɪŋ
+contains kəntˈAnz
+converter kənvˈɜːtə
+converts kənvˈɜːts
+covers kˈʌvəz
+delivers dɪlˈɪvəz
+disc dˈɪsk
+dissipates dˈɪsɪpAts
+dissipating dˈɪsɪpAtɪŋ
+divide dɪvˈId
+divides dɪvˈIdz
+drives dɹˈIvz
+electrical ɪlˈɛktɹɪkəl
+energy ˈɛnəʤi
+equally ˈiːkwəli
+equals ˈiːkwəlz
+fifth fˈɪfθ
+fifths fˈɪfθs
+five fˈIv
+flask flˈɑːsk
+flasks flˈɑːsks
+flywheel flˈIwˌiːl
+four fˈɔː
+from fɹəm
+gain ɡˈAn
+gains ɡˈAnz
+gearbox ɡˈɪəbˌɒks
+generator ʤˈɛnəɹˌAtə
+gravitational ɡɹˌævɪtˈAʃənəl
+half hˈɑːf
+halves hˈɑːvz
+heat hˈiːt
+holds hˈQldz
+in ɪn
+input ˈɪnpʊt
+is ɪz
+its ɪts
+laser lˈAzə
+lift lˈɪft
+lifting lˈɪftɪŋ
+lifts lˈɪfts
+light lˈIt
+load lˈQd
+loads lˈQdz
+loses lˈuːzɪz
+losing lˈuːzɪŋ
+loss lˈɒs
+mass mˈæs
+matches mˈæʧɪz
+matching mˈæʧɪŋ
+mixed mˈɪkst
+motor mˈQtə
+much mˈʌʧ
+of əv
+on ɒn
+one wˈʌn
+only ˈQnli
+output ˈaʊtpʊt
+panel pˈænəl
+plus plˈʌs
+potential pətˈɛnʃəl
+powers pˈaʊəz
+quarter kwˈɔːtə
+quarters kwˈɔːtəz
+receives ɹɪsˈiːvz
+regenerative ɹɪʤˈɛnəɹətɪv
+releases ɹɪlˈiːsɪz
+remainder ɹɪmˈAndə
+remaining ɹɪmˈAnɪŋ
+removes ɹɪmˈuːvz
+respiration ɹˌɛspɪɹˈAʃən
+rest ɹˈɛst
+root ɹˈuːt
+salt sˈɒlt
+sampled sˈɑːmpəld
+sampling sˈɑːmplɪŋ
+sector sˈɛktə
+sectors sˈɛktəz
+seed sˈiːd
+seedling sˈiːdlɪŋ
+shaded ʃˈAdɪd
+shaft ʃˈɑːft
+solar sˈQlə
+solution səlˈuːʃən
+spans spˈænz
+split splˈɪt
+spring spɹˈɪŋ
+starts stˈɑːts
+stem stˈɛm
+store stˈɔː
+stores stˈɔːz
+supplies səplˈIz
+takes tˈAks
+that ðˈæt
+the ðə
+third θˈɜːd
+thirds θˈɜːdz
+this ðɪs
+three θɹˈiː
+through θɹˈuː
+times tˈImz
+to tə
+trolley tɹˈɒli
+turn tˈɜːn
+twice twˈIs
+two tˈuː
+unshaded ʌnʃˈAdɪd
+volume vˈɒljuːm
+winch wˈɪnʧ
+with wɪð
+work wˈɜːk
+six sˈɪks
+seven sˈɛvən
+eight ˈAt
+nine nˈIn
+"""
+WORDS.update(dict(line.split() for line in LEXICON.strip().splitlines()))
+DIGITS = 'one two three four five six seven eight nine'.split()
+
+def normalise(text):
+    return re.sub(r"[A-Za-zΩ]+(?:'s)?", lambda m: m[0] if re.fullmatch(r"[A-ZΩ](?:'s)?", m[0]) else m[0].lower(), text.replace("’", "'"))
+
+def phonemes(text):
+    return re.sub(r"[A-Za-zΩ]+(?:'s)?", lambda m: WORDS[m[0]], text)
 
 def vocabulary():
-    # Group words between labels. Reading a whole expression together keeps
-    # fraction names and ratios intelligible when the tempo is changed.
+    # Only record the phrases each lane actually uses. A full take of each
+    # original trial and each headphone clause preserves the speaker's
+    # intonation for the ten known trials. Fresh trials reuse connected phrases.
     js = """
     let seed = 3249832;
     const rng=() => ((seed=Math.imul(1664525,seed)+1013904223)>>>0)/2**32;
-    const physics=new Set();
-    const collect=row=>row.clauses.forEach(text=>physics.add(text));
-    require('./guided.js').forEach(collect);
-    const sample = (engine, visit)=>{
-      for(const links of ['mixed',1,2,3])for(const rate of [0,1]) {
-        for(let i=0;i<15;i++) engine.generate({count:100,n:1,links,rate,rng}).forEach(visit);
+    const sets = [new Set(),new Set(),new Set()];
+    for(const engine of [require('./physics.js'),...Object.values(require('./subjects.js'))]){
+      for(const links of ['mixed',1,2,3])for(const rate of [0,1]){
+        for(let i=0;i<20;i++){
+          for(const row of engine.generate({count:75,n:1,links,rate,rng})){
+            row.clauses.forEach((text,i)=>{sets[0].add(text);sets[i].add(text)});
+          }
+        }
       }
-    };
-    sample(require('./physics.js'),collect);
-    const extra=[new Set(),new Set(),new Set()];
-    for(const engine of Object.values(require('./subjects.js'))){
-      sample(engine,row=>row.clauses.forEach((text,lane)=>{
-        extra[0].add(text);  // mono narrates every clause
-        extra[lane].add(text);
-      }));
     }
-    console.log(JSON.stringify([[...physics],extra.map(set=>[...set])]));
+    console.log(JSON.stringify([sets.map(s=>[...s]),require('./guided.js')]));
     """
-    phrases, more = json.loads(subprocess.check_output(["node","-e",js], cwd=ROOT))
-    # Also keep individual readings so a fresh arrangement of these words
-    # remains playable without needing a recording for every entire sentence.
-    labels = {l+s for l in string.ascii_uppercase+"Ω" for s in ("", "'s")}
-    words = labels.copy()
-    for line in phrases:
-        for chunk in re.split(r"\b[A-ZΩ](?:'s)?\b|[^A-Za-z' ]", line.replace("’", "'")):
-            # Share factors across all compared quantities. E.g. "heat
-            # loss equals" can precede any of the recorded fractions.
-            for group in re.split(r"(?<= equals) |(?<= matches) |(?<= plus) |(?<= with) |(?<= delivers) |(?<= gain) (?=as )|(?<= output) (?=as )|(?<= work) (?=as )", chunk.lower()):
-                tokens = group.split()
-                words.update(tokens)
-                for start in range(0,len(tokens),MAX_WORDS):
-                    words.add(" ".join(tokens[start:start+MAX_WORDS]))
-    # Share entire fractions and ratios with the first bank. Isolating the
-    # factor avoids hundreds of recordings differing only in the numerator.
-    factors = re.compile(r"\b((?:a|two|three|four|five) (?:fifths?|quarters?|thirds?|halves) of|half|twice|three times)\b")
-    def lane_readings(lines):
-        # Each whole phrase needs one mono clip and only the headphone
-        # voices that can speak its clause. Preserve all shared labels.
-        extra = set()
-        for line in lines:
-            for chunk in re.split(r"\b[A-ZΩ](?:'s)?\b|[^A-Za-z' ]", line.replace("’", "'")):
-                for group in factors.split(chunk.lower()):
-                    tokens = group.split()
-                    for start in range(0,len(tokens),MAX_WORDS):
-                        extra.add(" ".join(tokens[start:start+MAX_WORDS]))
-        return sorted(extra - words)
-    return sorted(words), [lane_readings(lines) for lines in more]
+    lines, original = json.loads(subprocess.check_output(["node","-e",js], cwd=ROOT))
+    labels = {key for key in WORDS if key[0].isupper()}
+    banks = []
+    for lane, samples in enumerate(lines):
+        keys = labels.copy()
+        for sample in samples:
+            for chunk in re.split(r"\b[A-ZΩ](?:'s)?\b|[,.]", normalise(sample)):
+                # Keep the quantity names and fractions independently reusable.
+                for piece in re.split(r"(?<= equals) |(?<= matches) |(?<= plus) ", chunk.strip()):
+                    tokens = piece.split()
+                    keys.update(tokens)
+                    for i in range(0, len(tokens), 10):
+                        keys.add(' '.join(tokens[i:i+10]))
+        for row in original:
+            if lane == 0:
+                keys.add(normalise(row['text']))
+            keys.add(normalise(row['clauses'][lane]))
+        banks.append(sorted(keys))
+    return banks
 
-class Flite:
-    def __init__(self):
-        # Use the library's public entry points, including its own WAVE
-        # writer. This avoids relying on internal structure layouts.
-        def load(module):
-            return C.CDLL("libflite"+module+".so.1", C.RTLD_GLOBAL)
-        self.lib = load("")
-        self.modules = [load("_usenglish"), load("_cmulex")]
-        self.lib.flite_init()
-        self.lib.flite_text_to_wave.argtypes = (C.c_char_p, C.c_void_p)
-        self.lib.flite_text_to_wave.restype = C.c_void_p
-        self.lib.cst_wave_save_riff.argtypes = (C.c_void_p, C.c_char_p)
-        self.lib.delete_wave.argtypes = (C.c_void_p,)
-        self.voices = []
-        for name in VOICES:
-            voice = load("_cmu_us_"+name)
-            self.modules.append(voice)
-            register = getattr(voice, "register_cmu_us_"+name)
-            register.restype = C.c_void_p
-            register.argtypes = (C.c_char_p,)
-            self.voices.append(register(None))
+def asset(directory, name):
+    file = directory / name
+    if not file.exists():
+        subprocess.run(['curl', '--retry', '3', '--fail', '--location', '--silent',
+                        '--show-error', SOURCE + name, '-o', str(file)], check=True)
+    if hashlib.sha256(file.read_bytes()).hexdigest() != ASSETS[name]:
+        raise ValueError('Wrong model asset: ' + name)
+    return file
 
-    def speak(self, text, lane, dest):
-        spoken = {"Ω":"omega", "Ω's":"omega's", "Z":"zed", "Z's":"zeds"}.get(text, text)
-        raw = self.lib.flite_text_to_wave(spoken.encode(), self.voices[lane])
-        if not raw:
-            raise ValueError("Could not record "+text)
-        try:
-            if self.lib.cst_wave_save_riff(raw, str(dest).encode()) != 0:
-                raise IOError("Could not write recording")
-        finally:
-            self.lib.delete_wave(raw)
-        with wave.open(str(dest),"rb") as f:
-            if (f.getframerate(), f.getsampwidth(), f.getnchannels()) != (HZ,2,1):
-                raise ValueError("Unexpected Flite format")
-            return f.readframes(f.getnframes())
 
-def encode(pcm):
-    # Trim only outer pauses. Keep quiet consonants and gate each join.
-    width = HZ//200 * 2
-    threshold = max(48, audioop.max(pcm,2)//70)
-    frames = [i for i in range(0,len(pcm),width) if audioop.max(pcm[i:i+width],2)>threshold]
-    if not frames:
-        raise ValueError("Silent reading")
-    data = pcm[max(0,frames[0]-4*width):frames[-1]+6*width]
-    scale = min(7, 4900/max(1,audioop.rms(data,2)), 27500/audioop.max(data,2))
-    data = bytearray(audioop.mul(data,2,scale))
-    for i in range(0,width,2):
-        gain=i/width
-        for offset in (i, len(data)-i-2):
-            data[offset:offset+2] = audioop.mul(data[offset:offset+2],2,gain)
-    # A fresh ADPCM predictor state per phrase enables random access and
-    # direct playback in an AudioWorklet, without codec or platform checks.
-    packed,_ = audioop.lin2adpcm(bytes(data),2,None)
-    return base64.b64encode(packed).decode('ascii')
+class Reader:
+    def __init__(self, folder, lane):
+        import numpy as np
+        import onnxruntime as rt
+        model, styles = (asset(folder, name) for name in ASSETS)
+        opts = rt.SessionOptions()
+        opts.intra_op_num_threads = 3
+        opts.inter_op_num_threads = 1
+        self.session = rt.InferenceSession(str(model), opts, providers=['CPUExecutionProvider'])
+        meta = self.session.get_modelmeta().custom_metadata_map
+        self.vocab = json.loads(meta['kokoro_config'])['vocab']
+        self.styles = np.load(styles, allow_pickle=False)[VOICES[lane]]
+        self.inputs = {x.name:x.type for x in self.session.get_inputs()}
+        print('Voice', VOICES[lane], self.styles.shape, self.inputs, flush=True)
+
+    def say(self, script):
+        import numpy as np
+        ids = [self.vocab[ch] for ch in script]
+        vector = self.styles[len(ids)-1].reshape(1,256)
+        key = 'input_ids' if 'input_ids' in self.inputs else 'tokens'
+        feeds = {key:[[0, *ids, 0]], 'style':vector, 'speed':[1.02]}
+        dtypes = {'tensor(float)':np.float32, 'tensor(int64)':np.int64, 'tensor(int32)':np.int32}
+        values = {tag:np.asarray(v, dtype=dtypes[self.inputs[tag]]) for tag,v in feeds.items()}
+        audio, durations = self.session.run(None, values)
+        return audio.ravel(), durations.ravel()
+
+    def phrases(self, keys):
+        # Read a list in one breath. Separate it at quiet gaps inside the
+        # predicted comma pauses, keeping the natural continuation contour.
+        import numpy as np
+        prompts = [phonemes(key) for key in keys]
+        script = ', '.join(prompts) + '.'
+        pcm, times = self.say(script)
+        edges = np.rint(np.cumsum(times) * (len(pcm)/times.sum())).astype(int)
+        cuts = [0]
+        boundary = 0
+        for part in prompts[:-1]:
+            boundary += len(part)
+            # Each token has an end time, including a leading padding token.
+            start, end = edges[boundary], edges[boundary+2]
+            window = HZ//80
+            candidates = np.arange(start, end-window, HZ//500)
+            if not len(candidates):
+                break
+            energy = np.array([np.mean(pcm[i:i+window]**2) for i in candidates])
+            quiet = candidates[energy <= max(1e-7, energy.min()*1.6)]
+            if energy.min() > 1e-5 or not len(quiet):
+                break
+            cuts.append(int(quiet[len(quiet)//2]) + window//2)
+            boundary += 2
+        if len(cuts) != len(keys):
+            # Never cut through a consonant if the voice ran two items together.
+            if len(keys)>2:
+                mid = len(keys)//2
+                yield from self.phrases(keys[:mid])
+                yield from self.phrases(keys[mid:])
+            else:
+                for key in keys:
+                    yield key, self.say(phonemes(key)+',')[0]
+            return
+        for key, start, stop in zip(keys, cuts, cuts[1:]+[len(pcm)]):
+            yield key, pcm[start:stop]
+
+
+def master(pcm):
+    import numpy as np
+    clip = np.asarray(pcm, dtype=float)
+    peak = np.max(np.abs(clip))
+    # Preserve quiet fricatives. Smooth residual DC and gently taper the
+    # outer four milliseconds, leaving natural gaps inside a phrase intact.
+    active = np.flatnonzero(np.abs(clip)>max(.0006, peak*.005))
+    if not len(active):
+        raise ValueError("Silent recording")
+    clip = clip[max(0,active[0]-HZ//90):active[-1]+1+HZ//65].copy()
+    if len(clip)<HZ//24:
+        raise ValueError("Truncated reading")
+    clip -= np.mean(clip)
+    clip *= min(.137/np.sqrt(np.mean(clip**2)), .83/np.max(np.abs(clip)))
+    fade = np.sin(np.linspace(0,np.pi/2,HZ//250))**2
+    clip[:len(fade)] *= fade
+    clip[-len(fade):] *= fade[::-1]
+    return np.rint(clip*32767).astype('<i2').tobytes()
+
+
+def generate(lane, directory):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore',DeprecationWarning)
+        import audioop
+    out = directory / str(lane)
+    out.mkdir(exist_ok=True, parents=True)
+    keys = vocabulary()[lane]
+    voice = Reader(directory, lane)
+    for i,digit in enumerate(DIGITS,1):
+        raw,_ = voice.say(phonemes(digit)+'.')
+        with wave.open(str(out/f'digit-{i}.wav'),'wb') as wav:
+            wav.setparams((1,2,HZ,0,'NONE','not compressed'))
+            wav.writeframes(master(raw))
+    bank = {}
+    def put(key, raw):
+        pcm = master(raw)
+        if len(pcm) < HZ*.18 or len(pcm) > HZ*(1.5+1.6*len(key.split())):
+            print('Check timing',key, round(len(pcm)/(HZ*2),3))
+        encoded, _ = audioop.lin2adpcm(pcm,2,None)
+        bank[key] = base64.b64encode(encoded).decode('ascii')
+    short = []
+    for key in keys:
+        if any(c.isupper() for c in key) and ' ' in key or key.endswith('.'):
+            script = phonemes(key)
+            put(key, voice.say(script if script.endswith(('.',',')) else script+',')[0])
+        else:
+            short.append(key)
+    # Avoid a run of very similar readings, such as all the fractions, in
+    # one synthesis context. The fixed stride makes later rebuilds stable.
+    order = [key for i in range(5) for key in short[i::5]]
+    for offset in range(0,len(order),5):
+        for key,raw in voice.phrases(order[offset:offset+5]):
+            put(key,raw)
+        if offset%50 == 0:
+            print(len(bank), 'of',len(keys),flush=True)
+    if set(bank)!=set(keys):
+        raise ValueError("Missing speech")
+    (out/'readings.json').write_text(json.dumps(bank, sort_keys=True, separators=(',',':')))
+    print(VOICES[lane], len(bank), 'complete')
+
+
+def marker():
+    files = ['scripts/build-voices.py','scripts/build-numbers.py','physics.js','subjects.js','guided.js']
+    version = hashlib.sha256(b''.join((ROOT/name).read_bytes() for name in files)).hexdigest()
+    return '// British English · Kokoro · Emma / Isabella / Alice · '+version+'\n'
+
+
+def combine(directory):
+    banks = [json.loads((directory/str(i)/'readings.json').read_text()) for i in range(3)]
+    for keys, bank in zip(vocabulary(), banks, strict=True):
+        if set(keys)!=set(bank):
+            raise ValueError("Incomplete lane")
+    BANK.write_text(marker()+
+                    'globalThis.PHYSICS_VOICE_HZ='+str(HZ)+';\n'
+                    'globalThis.PHYSICS_VOICES='+json.dumps(banks,separators=(',',':'))+';\n',encoding='utf8')
+    print(f'{sum(map(len,banks))} recordings · {BANK.stat().st_size:,} bytes')
+    subprocess.run(['python3', 'scripts/build-numbers.py', str(directory)], cwd=ROOT, check=True)
+
 
 def main():
-    physics, extras = vocabulary()
-    engine = Flite()
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp)/"reading.wav"
-        # Keep the original synthesis order before adding other subjects.
-        # Flite's voiced excitation depends on the preceding recordings.
-        bank = [{} for _ in VOICES]
-        for readings in ([physics]*len(VOICES),extras):
-            for lane, texts in enumerate(readings):
-                for key in texts:
-                    bank[lane][key]=encode(engine.speak(key,lane,path))
-    BANK.parent.mkdir(exist_ok=True)
-    BANK.write_text("// English speech generated with CMU Flite (SLT, RMS, AWB).\n"
-                    "globalThis.PHYSICS_VOICES="+json.dumps(bank,separators=(",",":"))+";\n", encoding="utf8")
-    print(f"{sum(map(len,bank))} readings across {len(VOICES)} voices · {BANK.stat().st_size:,} bytes")
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('directory', type=Path)
+    cli.add_argument('stage', choices=['0','1','2','combine','check'])
+    args = cli.parse_args()
+    if args.stage=='check':
+        with BANK.open(encoding='utf8') as f:
+            raise SystemExit(0 if f.readline()==marker() else 1)
+    if args.stage=='combine':
+        combine(args.directory)
+    else:
+        generate(int(args.stage), args.directory)
 
-if __name__ == "__main__":
+
+if __name__ == '__main__':
     main()

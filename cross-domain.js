@@ -9,11 +9,11 @@ const duration=n=>n===0?'Until I stop':n+' minute'+(n>1?'s':'');
 const time=ms=>{const s=Math.ceil(Math.max(ms,0)/1000);return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')};
 const now=()=>performance.now();
 const storeKey='poi.a-levels.relational.v1';
-const voiceNames=['American · SLT','American · RMS','Scottish · AWB'];
+const voiceNames=['Emma · British','Isabella · British','Alice · British'];
 const gainIds=['gainLeft','gainCentre','gainRight'];
 const defaults={guided:false,palaceNumbers:false,stereo:false,androidMedia:true,gainLeft:100,gainCentre:100,gainRight:100,
   n:1,count:1,links:'mixed',probability:50,mode:'free',readKey:true,cadence:'after',interval:0,duration:30,loci:1,
-  carry:false,voice:'recorded',guide:'heart',rate:1,gap:0,volume:80,hide:false,prefix:false,suffix:false,digits:80};
+  carry:false,voice:'recorded',guide:'emma',rate:1,gap:0,volume:80,hide:false,prefix:false,suffix:false,digits:80};
 const trialCount=$('trialsPerRound');
 const trialLabel=n=>n===1?'1 trial':n+' trials';
 let customTrials=null;
@@ -306,6 +306,9 @@ function restore(){
   let stored={};
   try{stored=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
   const p=stored.settings||{};
+  // Previous builds saved Heart even when nobody touched the cue selector.
+  // Migrate once and keep any subsequent choice, including a return to Heart.
+  if(!p.cueDefault&&p.guide==='heart')p.guide=defaults.guide;
   subject=hasSubject(p.subject)?p.subject:'physics';
   palacePrefs=p.numbers||null;
   log=Array.isArray(stored.log)?stored.log:[];
@@ -387,6 +390,7 @@ function save(){clearTimeout(saveTimer);
     trialsPerRound:customTrials,probability:+$('probability').value,carry:$('carry').checked});
   prefs.premiseSpeeds={...premiseSpeeds};
   prefs.mediaRouteVersion=2;
+  prefs.cueDefault=defaults.guide;
   if(customTrials===null)delete prefs.trialsPerRound;
   prefs.voice=$('voice').value;
   if(numberKit)palacePrefs=readNumbers();
@@ -538,7 +542,7 @@ function refresh(changed){
   if(!native&&s.stereo&&!s.androidMedia&&window.WorldsLive?.supported())changes.push('enable the media player');
   if(s.voice!=='recorded')changes.push('use the built-in premise voice');
   if(readWorlds(s))changes.push('show your letter key without device speech');
-  if(s.guide==='device')changes.push('use the built-in Heart palace cue');
+  if(s.guide==='device')changes.push('use Emma for the palace cue');
   if(manual)changes.push('advance automatically');
   if(s.numbers&&!s.numbers.speak)changes.push('speak palace numbers');
   $('lock-adapt').hidden=!changes.length;
@@ -593,12 +597,28 @@ function silence(){
   abortUtterance?.();
   if(previewing){$('pal-test').textContent='Test number speech';$('pal-test-status').textContent='';resetDemo();previewing=false;$('preview').textContent='Test audio';$('feedback').textContent=''}
 }
+// Custom letter worlds and the optional device reader use system speech.
+// Web Speech exposes no standard gender field. Prefer a labelled UK female
+// voice, then a UK voice, leaving the engine to handle an empty voice list.
+function britishVoice(){
+  let voices;
+  try{voices=window.speechSynthesis?.getVoices()||[]}catch{return}
+  const uk=voices.filter(v=>/^en[-_](gb|uk)(?:[-_]|$)/i.test(v.lang));
+  const female=uk.filter(v=>/\b(female|woman|serena|kate|stephanie|hazel|susan|libby|sonia|maisie|alice|emma|isabella|martha|fiona|emily)\b/i.test(v.name));
+  const matches=female.length?female:uk;
+  return matches.find(v=>v.localService)||matches[0];
+}
+// Some engines populate their list only after the first request.
+britishVoice();
 function speak(text,rate,level,token){
   if(token!==generation||level<=0)return Promise.resolve();
   return new Promise((resolve,reject)=>{
     if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){reject(Error('Device voice unavailable'));return}
     const utterance=new SpeechSynthesisUtterance(text);
-    utterance.lang='en-US';utterance.rate=rate;utterance.volume=Math.min(1,level/100);
+    utterance.lang='en-GB';
+    const voice=britishVoice();
+    if(voice)utterance.voice=voice;
+    utterance.rate=rate;utterance.volume=Math.min(1,level/100);
     const finish=err=>{
       clearTimeout(watch);utterance.onend=utterance.onerror=null;abortUtterance=null;
       err?reject(err):resolve();
@@ -670,7 +690,7 @@ async function preview(index){
     });
     if(token===generation)$('feedback').textContent=keyUnavailable?'Audio test complete. Device voice unavailable for world cues.':'Audio test complete.';
   }catch{
-    if(token===generation)$('feedback').textContent=s.voice==='device'?'Device voice unavailable. Choose built-in English to use the built-in recordings.':'Audio unavailable. Check the connection or choose a different voice.';
+    if(token===generation)$('feedback').textContent=s.voice==='device'?'Device voice unavailable. Choose Emma for built-in British narration.':'Audio unavailable. Check the connection or choose a different voice.';
   }finally{
     if(token===generation){previewing=false;$('preview').textContent='Test audio'}
   }
@@ -1626,7 +1646,7 @@ $('lock-adapt').onclick=()=>{
   $('voice').value='recorded';
   if($('stereo').checked&&window.WorldsLive?.supported())$('androidMedia').checked=true;
   if($('mode').value!=='free')$('readKey').checked=false;
-  if($('guide').value==='device')$('guide').value='heart';
+  if($('guide').value==='device')$('guide').value=defaults.guide;
   if($('cadence').value==='manual')$('cadence').value='after';
   if($('palaceNumbers').checked&&numberKit)$('pal-speak').checked=true;
   refresh('voice');save();

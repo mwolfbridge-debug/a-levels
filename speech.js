@@ -45,7 +45,8 @@
       for(let i=0;i<2;i++){
         const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),i?4200:2600);
         try{
-          const response=await fetch(path,{signal:controller.signal,priority,cache:'force-cache'});
+          const url=path==='speech/small-digits.json'?path+'?v=british4':path;
+          const response=await fetch(url,{signal:controller.signal,priority,cache:'force-cache'});
           if(!response.ok)throw Error('Recording unavailable');
           const bytes=await response.arrayBuffer();
           if(!bytes.byteLength)throw Error('Empty recording');
@@ -68,7 +69,7 @@
   }
   const RATES = Object.freeze([.6, .75, .9, 1, 1.1, 1.25, 1.5, 1.8]);
   const PREMISE_RATES = Object.freeze(Array.from({length:32}, (_,i)=>(5+i)/20));
-  const SAMPLE_RATE = 22050;
+  const SAMPLE_RATE = 24000;
   // Startup protection belongs to the controller's initial scheduled start.
   // Do not insert a new artificial lead-in or tail on every queued trial.
   const LEAD_SECONDS = 0, TAIL_SECONDS = 0;
@@ -295,13 +296,17 @@
     if(!bank)throw Error('Physics voices are unavailable. Reload the game.');
     const tokens=textOf(p).replaceAll('’',"'").match(/[A-Za-zΩ]+(?:'s)?|[.,;:]/g)||[];
     const words=tokens.map(k=>/^[A-ZΩ](?:'s)?$/.test(k)?k:k.toLowerCase());
+    // The fixed round has complete readings, including each headphone clause.
+    // Generated trials use the longest available phrases between labels.
+    const full=words.join(' ').replace(/ ([,.])/g,'$1');
+    if(owns(bank,full))return [lane+':'+full];
     const ids=[];
     for(let i=0;i<words.length;){
       const symbol=words[i];
       if(/^[.,;:]$/.test(symbol)){
         ids.push(lane+(symbol==='.'?':.':':,'));i++;continue;
       }
-      let n=Math.min(6,words.length-i), key;
+      let n=Math.min(10,words.length-i), key;
       for(;n>0;n--){
         key=words.slice(i,i+n).join(' ');
         if(owns(bank,key))break;
@@ -384,7 +389,7 @@
     return out;
   }
   function renderCast(request, cache) {
-    const {rows, rate, hz, gains, solo, packed, warm} = request;
+    const {rows, rate, hz, gains, solo, packed, warm, sourceHz} = request;
     function part(id) {
       let item=cache.get(id);
       if(!item){
@@ -394,16 +399,16 @@
       // Generate punctuation silence directly. A fast comma can be
       // shorter than a pitch-analysis window.
       const pcm=item.encoded?unpackVoice(item.encoded):null;
-      const input=pcm?(rate===1?pcm:timeStretch(pcm,16000,rate)):
-        new Float32Array(Math.round((id[2]==='.'?2400:1120)/rate));
+      const input=pcm?(rate===1?pcm:timeStretch(pcm,sourceHz,rate)):
+        new Float32Array(Math.round((id[2]==='.' ? .17 : .08)*sourceHz/rate));
       let output=input;
-      if(hz!==16000){
+      if(hz!==sourceHz){
         // Convert once before the first use, outside the live audio graph.
         // Cubic interpolation preserves quiet high-frequency consonants.
-        output=new Float32Array(Math.round(input.length*hz/16000));
+        output=new Float32Array(Math.round(input.length*hz/sourceHz));
         const last=input.length-1;
         for(let i=0;i<output.length;i++){
-          const pos=i*16000/hz,j=pos|0,x=pos-j;
+          const pos=i*sourceHz/hz,j=pos|0,x=pos-j;
           const b=input[j],a=j?input[j-1]:b,c=j<last?input[j+1]:b,d=j+1<last?input[j+2]:c;
           output[i]=b+.5*x*(c-a+x*(2*a-5*b+4*c-d+x*(3*(b-c)+d-a)));
         }
@@ -523,7 +528,8 @@
     for(const id of words||rows.flat(2)){
       packed[id]=id[1]===':'&&/[.,]/.test(id[2])?'':globalThis.PHYSICS_VOICES[id[0]][id.slice(2)];
     }
-    const request={id:++castSerial,rows,hz,warm,words,rate:config.premiseRate,gains:config.laneGains,solo:trial.soloLane};
+    const request={id:++castSerial,rows,hz,warm,words,sourceHz:globalThis.PHYSICS_VOICE_HZ||16000,
+      rate:config.premiseRate,gains:config.laneGains,solo:trial.soloLane};
     return submitCast(request,packed);
   }
 
@@ -797,7 +803,7 @@
       const parts=[],stereo=!!t.tracks;
       // A single mono vocabulary per session, independent of device output
       // rate. Each distinct recording is sent only once to the audio thread.
-      const rate=16000;
+      const rate=globalThis.PHYSICS_VOICE_HZ||16000;
       const rows=keysFor(t);
       const vocab=new Set(rows.flat(2).filter(id=>!words.has(id)));
       if(vocab.size){

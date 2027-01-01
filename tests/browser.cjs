@@ -7,10 +7,11 @@ const original=require('../guided.js');
   const browser=await chromium.launch({channel:'chrome',args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
   let page;
   const kind=process.argv[2]?'offline':'web',errors=[];
-  const launch=async(width=390,height=698)=>{
+  const launch=async(width=390,height=698,init)=>{
     page=await browser.newPage({viewport:{width,height},isMobile:width<700});
     page.setDefaultTimeout(12000);
     page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
+    if(init)await page.addInitScript(init);
     await page.goto(process.argv[2]||'http://127.0.0.1:8198/');
   };
   const screenshot=name=>page.screenshot({path:'/tmp/al-'+kind+'-'+name+'.png'});
@@ -68,6 +69,31 @@ const original=require('../guided.js');
       voices();
       await page.waitForSelector('[data-do="advance"]');
       await page.close();
+      // An existing player keeps device narration and gets the new default
+      // cue once. Explicitly choosing Heart again must survive a restart.
+      await launch(390,698,()=>{
+        const key='poi.a-levels.relational.v1';
+        if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({settings:{voice:'device',guide:'heart'}}));
+      });
+      await home();await click('#customise-button');await open('#audio-options');
+      assert.equal(await page.inputValue('#voice'),'device');
+      assert.equal(await page.inputValue('#guide'),'emma');
+      await page.evaluate(()=>{
+        window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+        speechSynthesis.getVoices=()=>[
+          {lang:'en-US',name:'US English Female'},
+          {lang:'en-GB',name:'UK English Male'},
+          {lang:'en-GB',name:'UK English Female'}
+        ];
+        speechSynthesis.speak=u=>{window.testVoice=[u.lang,u.voice?.name];u.onend()};
+      });
+      await click('#preview');
+      await page.waitForSelector('#feedback:has-text("Audio test complete")');
+      assert.deepEqual(await page.evaluate(()=>window.testVoice),['en-GB','UK English Female']);
+      await page.selectOption('#guide','heart');await click('#close-options');
+      await page.reload();await home();
+      assert.equal(await page.inputValue('#guide'),'heart');
+      await page.close();
     }
     for(const [width,height] of [[1536,827],[1024,551],[390,698],[320,568]]){
       await launch(width,height);
@@ -112,6 +138,12 @@ const original=require('../guided.js');
     await click('[data-subject=physics]');
     await click('#customise-button');await fit();await screenshot('customise');
     await open('#audio-options');
+    assert.equal(await page.inputValue('#voice'),'recorded');
+    assert.equal(await page.inputValue('#guide'),'emma');
+    assert.match(await page.textContent('#voice option:checked'),/Emma · British English/);
+    await page.check('#stereo');
+    assert.deepEqual(await page.locator('#sound-solos small').allTextContents(),['Emma · British','Isabella · British','Alice · British']);
+    await page.uncheck('#stereo');
     await page.selectOption('#voice','off');
     await open('#practice-options');
     await page.selectOption('#n','4');await page.selectOption('#links','2');await page.selectOption('#count','2');

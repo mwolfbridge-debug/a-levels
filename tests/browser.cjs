@@ -5,8 +5,14 @@ const original=require('../guided.js');
 
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
-  const page=await browser.newPage({viewport:{width:390,height:698},isMobile:true});
+  let page;
   const kind=process.argv[2]?'offline':'web',errors=[];
+  const launch=async(width=390,height=698)=>{
+    page=await browser.newPage({viewport:{width,height},isMobile:width<700});
+    page.setDefaultTimeout(12000);
+    page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
+    await page.goto(process.argv[2]||'http://127.0.0.1:8198/');
+  };
   const screenshot=name=>page.screenshot({path:'/tmp/al-'+kind+'-'+name+'.png'});
   const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Horizontal overflow');
   const click=s=>page.locator(s).click();
@@ -28,10 +34,71 @@ const original=require('../guided.js');
     await fit();
     return page.locator('#playing .challenge-core').innerText();
   };
-  page.setDefaultTimeout(12000);
-  page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
+  // Check before click(), which can silently scroll a hidden button into view.
+  const inReach=async selector=>assert.ok(await page.locator(selector).evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&
+      el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }),selector+' must be visible and reachable without scrolling');
   try{
-    await page.goto(process.argv[2]||'http://127.0.0.1:8198/');
+    if(kind==='web'){
+      // Simulate the first tap before startup is complete. Keep the large
+      // recordings on hold even longer, through settings changes and Play.
+      page=await browser.newPage({viewport:{width:1024,height:551}});
+      page.setDefaultTimeout(12000);
+      page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
+      let controller,voices;
+      const slowController=new Promise(resolve=>{controller=resolve});
+      const slowVoices=new Promise(resolve=>{voices=resolve});
+      await page.route('**/cross-domain.js*',async route=>{await slowController;await route.continue()});
+      await page.route('**/physics-voices.js*',async route=>{await slowVoices;await route.continue()});
+      await page.goto('http://127.0.0.1:8198/',{waitUntil:'commit'});
+      await click('#customise-button');
+      await page.waitForSelector('#opening:visible');
+      controller();
+      await page.waitForSelector('#n:enabled');
+      await inReach('#n');await inReach('#close-options');
+      await click('#expand-options');
+      assert.equal(await page.locator('#options details.setting[open]').count(),5);
+      await page.fill('#interval','-1');await click('#close-options');
+      assert.ok(await page.isVisible('#interval:invalid'));
+      await page.fill('#interval','8');
+      await click('#close-options');await home();
+      await click('#start');await checkTrial();
+      voices();
+      await page.waitForSelector('[data-do="advance"]');
+      await page.close();
+    }
+    for(const [width,height] of [[1536,827],[1024,551],[390,698],[320,568]]){
+      await launch(width,height);
+      await home();
+      await click('#customise-button');
+      await page.waitForSelector('#practice-options #n:enabled');
+      await fit();
+      assert.equal((await page.innerText('#close-options')).trim(),'Done');
+      await inReach('#close-options');await inReach('#n');
+      await screenshot('customise-'+width);
+      await page.selectOption('#n','2');await page.selectOption('#count','2');
+      await open('#time-options');await page.fill('#trialsPerRound','7');
+      await open('#audio-options');await page.selectOption('#voice','off');
+      await open('#numbers-options');await page.check('#prefix');
+      await inReach('#close-options');
+      await click('#close-options');await home();
+      assert.equal(await page.innerText('#n-summary'),'2-back');
+      assert.equal(await page.innerText('#toast'),'Settings saved');
+      await page.reload();await home();
+      await click('#start');await checkTrial();
+      assert.equal(await page.getAttribute('#trial progress','max'),'7');
+      assert.equal(await page.locator('[data-do=replay]').count(),0);
+      const lines=await page.locator('#trial .challenge-core>span').allInnerTexts();
+      assert.equal(lines.length,2);
+      for(const line of lines)assert.match(line,/^[1-9] · /);
+      assert.match(await page.innerText('.trial-caption'),/First comparison on trial 3/);
+      await click('[data-do=advance]');await click('[data-do=advance]');
+      await page.waitForSelector('.trial-caption:has-text("Compare with trial 1.")');
+      await page.close();
+    }
+    await launch();
     await home();
     await screenshot('home');
     for(const width of [320,360,768,1280]){
@@ -98,7 +165,7 @@ const original=require('../guided.js');
     await click('#start');await page.waitForSelector('[data-do=advance]');await click('[data-do=advance]');
     await page.waitForSelector('.trial-caption:has-text("Compare with trial 1.")');await click('[data-do=end]');
     assert.equal(errors.length,0);
-    console.log('Three-control launch, all subjects, replay, audio, pause, navigation, history and saved settings passed on '+kind);
+    console.log('Desktop and phone Customise → Done → reload → Play, all subjects, replay, audio, pause, navigation and history passed on '+kind);
   }catch(e){
     console.error((await page.locator('body').innerText()).slice(0,1250));
     await screenshot('failure');throw e;

@@ -2,7 +2,7 @@
 
 The start screen has three buttons. **Subject** chooses Physics (energy), Maths (sectors and area), Biology (carbon allocation in seedlings) or Chemistry (salt mass in solution). **Customise** groups practice, timing, sound, letter worlds, numbers, Imagi Loci, help, history and downloads. **Play** shows the current premise below the same buttons and switches to Pause or Resume.
 
-Opening either panel pauses the current session. Speed and volume can change without losing the current trial. Changing the subject ends the session and clears the N-back chain. Other changes apply when Play starts a fresh session. The chosen subject persists locally. Each topic has an introductory Level 1 exercise, with no official exam-board or UCAT difficulty rating.
+Opening either panel pauses the current session. Speed and volume can change without losing the current trial. Changing the subject ends the session and clears the N-back chain. Other changes apply when Play starts a fresh session. The chosen subject persists locally. Select **Done** to save your settings and close the menu. Use **Expand all** to see every group of controls together. Each topic has an introductory Level 1 exercise, with no official exam-board or UCAT difficulty rating.
 
 Start with a ten-trial 1-back round. For each comparison, picture the transfer and decide mentally whether both descriptions can hold. Review the energy balance during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed in Physics under Customise → N-back & premises. Practice generates new transfers.
 

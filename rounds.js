@@ -57,7 +57,7 @@ function planRound(config,history=[],rng=Math.random){
   function ensure(index){
     if(index<0||index>=size)return;
     while(entries.length<=index){
-      const target=memory.at(-n);
+      const target=memory[memory.length-n];
       const trial=trialOf(guided?[original[entries.length]]:draw(target),config,rng);
       trial.subject=subject;
       trial.guided=!!guided;

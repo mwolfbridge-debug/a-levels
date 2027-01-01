@@ -375,12 +375,24 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 #setup .setting .stack>*{min-width:0}
 #app #setup .setting .stack p{margin-block:0}
 #app #setup #how[open]{padding-bottom:18px}
-#app #setup :is(input,select,summary,button){scroll-margin-top:160px}
+#app #setup :is(input,select,summary,button,a){scroll-margin-block:165px calc(88px + env(safe-area-inset-bottom))}
+#app[data-view=setup]{padding-bottom:0}
+#opening{text-align:center}
+#setup .settings-actions{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;position:sticky;bottom:0;z-index:4;background:#0b1827;border-top:1px solid #334b5a;box-shadow:0 -12px 22px -12px #050c18;margin-top:18px;padding:11px 0 max(12px,env(safe-area-inset-bottom))}
+#app #setup .settings-actions button{font-size:15px;line-height:1.2;min-height:48px;padding:10px 6px;scroll-margin:0}
+#app #setup #close-options{display:flex;align-items:center;justify-content:center;gap:7px;background:#8de5e3;border-color:#9eeded;color:#071d26}
+#app #setup #close-options:hover{background:#adf3ed}
+#close-options svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#app #setup #expand-options{background:#122534;color:#cce8ec;border-color:#385162}
+#app #setup #expand-options:hover{border-color:var(--accent)}
+#app #setup #practice-options>.stack{gap:12px}
+#app #setup #practice-options .check-row{padding:11px 0 0}
+#toast{pointer-events:none;text-align:center}
+#app[data-view=setup]~#toast{bottom:calc(80px + env(safe-area-inset-bottom))}
 #app #setup .utilities{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin:18px 0 12px}
 #setup .back-link{font-size:13px;padding:8px}
 #setup .downloads{margin-left:auto}
 #setup .download-panel{top:auto;bottom:calc(100% + 9px);width:min(326px,89vw);max-height:60svh;z-index:9}
-#setup #close-options{margin-top:12px}
 #app #setup #open-training{background:#172d43;margin:2px 0 0;border:1px solid #476279;padding:14px}
 #app #setup #open-training strong{font-size:16px}
 #app #setup #open-training small{font-size:13px}
@@ -418,6 +430,10 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 }
 @media(max-height:540px){
   #app:not([data-view=home]) #launch{position:relative}
+  #app[data-view=setup] #launch .identity{display:none}
+  #app[data-view=setup] #launch{padding:6px 0 10px}
+  #app[data-view=setup] .selection{margin:4px 0 7px}
+  #app #setup :is(input,select,summary,button,a){scroll-margin-top:12px}
   #app[data-view=home]{padding-block:15px}
   #app[data-view=home] .compass{height:44px;margin-bottom:6px}
   #app[data-view=home] .selection{margin:7px 0 15px}

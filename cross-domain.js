@@ -26,6 +26,18 @@ const subjects={
   chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
 };
 let subject='physics',view='home',demoSubject;
+const hasSubject=name=>Object.prototype.hasOwnProperty.call(subjects,name);
+const groups=Array.from($('options').querySelectorAll('details.setting:not(#how)'));
+function updateExpansion(){
+  $('expand-options').textContent=groups.every(group=>group.open)?'Collapse all':'Expand all';
+}
+for(const group of groups)group.addEventListener('toggle',updateExpansion);
+$('expand-options').onclick=()=>{
+  const expand=!groups.every(group=>group.open);
+  for(const group of groups)group.open=expand;
+  updateExpansion();
+  window.scrollTo(0,0);
+};
 function sessionKey(s){
   // Volume and tempo are the two changes we can apply to a running session.
   const {volume,premiseRate,...fixed}=s;
@@ -72,13 +84,16 @@ function showPanel(next){
   if(run&&!run.paused)pause();
   if(previewing)silence();
   if(view==='setup')save();
-  if(!closing&&next==='setup'){
-    historyView();refresh();
-  }
   showScreen(closing?(run?'playing':$('done').hasChildNodes()?'done':'home'):next);
+  if(!closing&&next==='setup'){
+    $('practice-options').open=true;
+    updateExpansion();
+    refresh();
+    historyView();
+  }
 }
 function chooseSubject(chosen){
-  if(!Object.hasOwn(subjects,chosen))return;
+  if(!hasSubject(chosen))return;
   if(chosen!==subject){
     if(run)end(true);
     $('done').replaceChildren();
@@ -89,14 +104,29 @@ function chooseSubject(chosen){
   showScreen(run?'playing':'home');
   $('subject-button').focus({preventScroll:true});
 }
+function validOptions(){
+  const bad=$('options').querySelector(':invalid:not(fieldset)');
+  if(!bad)return true;
+  if(view!=='setup')showScreen('setup');
+  for(let el=bad.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+  bad.scrollIntoView({block:'center'});
+  bad.reportValidity();
+  return false;
+}
+function finishOptions(){
+  if(view!=='setup'||!validOptions())return;
+  if(previewing)silence();
+  const saved=save();
+  // Closing the editor must never start playback or advance a paused trial.
+  if(!run)$('done').replaceChildren();
+  else render();
+  showScreen(run?'playing':'home');
+  $('start').focus({preventScroll:true});
+  if(saved)notice('Settings saved');
+}
 function playOrPause(flow=false){
   if(run&&!run.paused){pause();return}
-  const bad=$('options').querySelector(':invalid:not(fieldset)');
-  if(bad){
-    showScreen('setup');
-    for(let el=bad.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
-    bad.reportValidity();return;
-  }
+  if(!validOptions())return;
   const s=settings();
   if(s.palaceNumbers&&(!s.numbers||s.numbers.stereo&&!numberKit.audio.trioAvailable(numberKit.data))){
     showScreen('setup');$('numbers-options').open=true;refreshNumbers();
@@ -112,12 +142,11 @@ function playOrPause(flow=false){
 }
 $('subject-button').onclick=()=>showPanel('subjects');
 $('customise-button').onclick=()=>showPanel('setup');
-$('close-options').onclick=()=>{showPanel('setup');$('customise-button').focus({preventScroll:true})};
+$('close-options').onclick=finishOptions;
 $('subjects').onclick=e=>{
   const b=e.target.closest('button[data-subject]');
   if(b)chooseSubject(b.dataset.subject);
 };
-$('start').disabled=false;
 function choose(id,values,label){
   $(id).replaceChildren(...values.map(v=>new Option(label(v),v)));
 }
@@ -277,7 +306,7 @@ function restore(){
   let stored={};
   try{stored=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
   const p=stored.settings||{};
-  subject=Object.hasOwn(subjects,p.subject)?p.subject:'physics';
+  subject=hasSubject(p.subject)?p.subject:'physics';
   palacePrefs=p.numbers||null;
   log=Array.isArray(stored.log)?stored.log:[];
   for(const [id,fallback] of Object.entries(defaults)){
@@ -340,7 +369,17 @@ function warmFirst(){
 function saveSoon(){
   clearTimeout(saveTimer);saveTimer=setTimeout(save,220);
 }
+let noticeTimer;
+function notice(text,ms=1600){
+  const box=$('toast');
+  clearTimeout(noticeTimer);
+  box.textContent=text;
+  box.classList.add('visible');
+  noticeTimer=setTimeout(()=>box.classList.remove('visible'),ms);
+}
 function save(){clearTimeout(saveTimer);
+  // An unfinished number should never overwrite a previously valid choice.
+  if($('options').querySelector(':invalid:not(fieldset)'))return false;
   // An omitted count follows N. An explicit count stays fixed across level changes.
   const prefs=settings();
   prefs.guided=$('guided').checked;
@@ -352,8 +391,8 @@ function save(){clearTimeout(saveTimer);
   prefs.voice=$('voice').value;
   if(numberKit)palacePrefs=readNumbers();
   if(palacePrefs)prefs.numbers=palacePrefs;
-  try{localStorage.setItem(storeKey,JSON.stringify({settings:prefs,log,lastVolume}))}
-  catch{$('toast').textContent='This browser could not save your settings or history.';$('toast').classList.add('visible')}
+  try{localStorage.setItem(storeKey,JSON.stringify({settings:prefs,log,lastVolume}));return true}
+  catch{notice('Settings apply to this page. Your browser could not save them for later.',5000);return false}
 }
 function showTempo(s){
   const value=s.premiseRate, unavailable=s.voice==='off'||view!=='setup'&&(run?.phase==='guide'||run?.phase==='loci');
@@ -1602,7 +1641,7 @@ $('restore').onclick=()=>{
   for(const l of game.LETTERS)$('key-'+l).value=game.letterKey[l];
   silence();save();
 };
-$('options').onsubmit=e=>{e.preventDefault();playOrPause()};
+$('options').onsubmit=e=>{e.preventDefault();finishOptions()};
 $('app').addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!b||b.disabled)return;
@@ -1683,7 +1722,12 @@ window.addEventListener('pageshow',resumeView);
 window.addEventListener('popstate',()=>{if(run||!$('done').hidden)setup()});
 window.addEventListener('pagehide',()=>{if(run)setup();else silence();clearTimeout(warmTimer);save()});
 $('history').addEventListener('toggle',historyView);
+const initialScreen=$('app').dataset.view;
 restore();setup();
+if(initialScreen==='subjects'||initialScreen==='setup')showPanel(initialScreen);
+$('opening').hidden=true;
+$('app').removeAttribute('data-loading');
+$('start').disabled=false;
 
 // Sentience owns a separate document, audio player, keyboard handlers and
 // score. Create it only on entry and tear it down on every route out.

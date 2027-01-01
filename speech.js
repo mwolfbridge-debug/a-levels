@@ -7,6 +7,29 @@
   if (root) root.__relationalSpeech = api;
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   const LETTERS=Object.freeze([...'ABCDEFGHIJKLMNOPQRSTUVWXYZΩ']);
+  const owns=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
+  // Let the game and all text controls run while the recordings download.
+  // The packaged HTML and Android editions already have the voices in memory.
+  let loadingVoices;
+  function waitForVoices(){
+    if(globalThis.PHYSICS_VOICES)return;
+    if(loadingVoices)return loadingVoices;
+    const script=globalThis.document?.getElementById('voice-bank');
+    if(!script||script.dataset.failed)throw Error('The voice download failed.');
+    loadingVoices=new Promise((resolve,reject)=>{
+      const timer=setTimeout(finish,45000);
+      function finish(){
+        clearTimeout(timer);
+        script.removeEventListener('load',finish);
+        script.removeEventListener('error',finish);
+        if(globalThis.PHYSICS_VOICES)resolve();
+        else reject(Error('The voice download did not finish.'));
+      }
+      script.addEventListener('load',finish);
+      script.addEventListener('error',finish);
+    }).finally(()=>{loadingVoices=null});
+    return loadingVoices;
+  }
   const files = new Map();
   const unpack = encoded => {
     const binary = atob(encoded), result = new Uint8Array(binary.length);
@@ -281,7 +304,7 @@
       let n=Math.min(6,words.length-i), key;
       for(;n>0;n--){
         key=words.slice(i,i+n).join(' ');
-        if(Object.hasOwn(bank,key))break;
+        if(owns(bank,key))break;
       }
       if(!n)throw Error('Missing Physics recording: '+symbol);
       ids.push(lane+':'+key);
@@ -317,9 +340,9 @@
   async function buildTrialSequence(trial, settings = {}, decoderContext) {
     const statements=trial?.premises;
     if (!Array.isArray(statements)||!statements.length||statements.length>3)throw Error('A trial needs one to three premises.');
-    const config = normaliseSettings(settings), hasPrefixes = Object.hasOwn(trial, 'numberPrefixes'), hasSuffixes = Object.hasOwn(trial, 'numberSuffixes');
+    const config = normaliseSettings(settings), hasPrefixes = owns(trial, 'numberPrefixes'), hasSuffixes = owns(trial, 'numberSuffixes');
     for (const [field, label] of [['numberPrefixes', 'prefixes'], ['numberSuffixes', 'suffixes']]) {
-      if (Object.hasOwn(trial, field) && (!Array.isArray(trial[field]) || trial[field].length !== statements.length ||
+      if (owns(trial, field) && (!Array.isArray(trial[field]) || trial[field].length !== statements.length ||
         !Array.from(trial[field]).every(digit => Number.isInteger(digit) && digit >= 1 && digit <= 9))) throw new Error(`Number ${label} must contain one digit from 1 to 9 for each premise.`);
     }
     const parts = [];
@@ -495,6 +518,7 @@
     return tracks[0].premises.map((_,i)=>tracks.map((track,lane)=>phraseKeys(track.premises[i],lane)));
   }
   async function castRows(trial,config,hz,warm=false,words=null){
+    if(!globalThis.PHYSICS_VOICES)await waitForVoices();
     const rows=keysFor(trial),packed={};
     for(const id of words||rows.flat(2)){
       packed[id]=id[1]===':'&&/[.,]/.test(id[2])?'':globalThis.PHYSICS_VOICES[id[0]][id.slice(2)];
@@ -767,6 +791,7 @@
       return cache(key,clip.samples,clip.sampleRate);
     }
     async function trial(t){
+      if(!globalThis.PHYSICS_VOICES)await waitForVoices();
       await ready;ensureOpen();
       t=asTracks(t);
       const parts=[],stereo=!!t.tracks;

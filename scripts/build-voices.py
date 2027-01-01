@@ -244,47 +244,40 @@ class Reader:
         audio, durations = self.session.run(None, values)
         return audio.ravel(), durations.ravel()
 
-    def phrases(self, keys, separator='... '):
-        # Use only medial readings. Single-phoneme utterances can otherwise
-        # pick up sounds at the start and end of an isolated synthesis pass.
+    def phrases(self, keys):
+        # A well-defined stop on both sides of the separator keeps the
+        # consonant of a letter or digit out of the next reading. An
+        # unvoiced /p/ has a natural closure before its release. Render a
+        # short carrier word between readings and discard the whole word.
         import numpy as np
-        prompts = ['wˈʌn', *[phonemes(key) for key in keys], 'tˈuː']
-        script = separator.join(prompts) + '.'
-        pcm, times = self.say(script)
+        carrier = 'pˈɒp'
+        script = carrier + '. '
+        spans = []
+        for key in keys:
+            start = len(script)
+            script += phonemes(key)
+            spans.append((key, start, len(script)))
+            script += ', ' + carrier + '. '
+        pcm, times = self.say(script.rstrip())
+        # Index 0 of the duration vector is the initial padding token.
+        # The cumulative value at n is the start of character n.
         edges = np.rint(np.cumsum(times) * (len(pcm)/times.sum())).astype(int)
-        # A single comma or full stop is often voiced without a break
-        # (e.g. five runs into the S of six). Ask for a deliberate pause
-        # between clips. Remove it after isolating both consonant tails.
-        cuts, boundary = [], 0
-        retry = set()
-        for part in prompts[:-1]:
-            boundary += len(part)
-            # The audio has a small DC offset. Measure AC energy over a
-            # moving window to find a true breath between adjacent readings.
-            start, end = edges[boundary], edges[boundary+len(separator)]
-            window = HZ//50
-            candidates = np.arange(start-HZ//50, end+HZ//50-window, HZ//500)
-            sigma = np.array([np.std(pcm[i:i+window]) for i in candidates])
-            if sigma.min() > .0015:
-                retry.update((len(cuts)-1, len(cuts)))
-            quiet = candidates[sigma <= max(.00035, sigma.min()*1.25)]
-            cuts.append(int(quiet[len(quiet)//2]) + window//2)
-            boundary += len(separator)
-        for i, (start, stop) in enumerate(zip(cuts, cuts[1:])):
-            if stop-start < HZ*.115:
-                retry.add(i)
-        retry = sorted(i for i in retry if 0<=i<len(keys))
-        if retry and separator=='... ':
-            # Give just these readings a longer break and fresh context.
-            retry_keys = [keys[i] for i in retry]
-            replacement = dict(self.phrases(retry_keys, '... ... '))
-        else:
-            replacement = {}
-            if retry:
-                print('Review boundary', [keys[i] for i in retry])
-        for key, start, stop in zip(keys, cuts[:-1], cuts[1:], strict=True):
-            yield key, replacement.get(key, pcm[start:stop])
 
+        def cut(start, stop, before):
+            size = HZ//100
+            candidates = np.arange(max(0,start), max(start+1,stop-size), HZ//500)
+            sigma = np.array([np.std(pcm[i:i+size]) for i in candidates])
+            quiet = candidates[sigma <= max(.00035, sigma.min()*1.5)]
+            # Stay near the spoken phrase if there is a choice between two
+            # quiet stretches on opposite sides of the release of a stop.
+            return int(quiet[len(quiet)*(3 if before else 1)//4]) + size//2
+
+        for key, start, stop in spans:
+            # Place the first cut after the carrier, and the second before
+            # the next carrier. Never use a cut inside a neighbouring word.
+            left = cut(edges[start-2]-HZ//100, edges[start]+HZ//50, True)
+            right = cut(edges[stop]-HZ//50, edges[stop+2]+HZ//50, False)
+            yield key, pcm[left:right]
 
 def master(pcm):
     import numpy as np

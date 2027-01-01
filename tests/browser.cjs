@@ -10,7 +10,8 @@ const assert=require('node:assert/strict');
  p.on('requestfailed',r=>console.log('failed',r.url().slice(0,90)));
  p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,140))});
  await p.goto(process.argv[2]||'http://127.0.0.1:8198/');
- await p.screenshot({path:'/tmp/al-home.png'});
+ const variant=process.argv[2]?'offline':'web';
+ await p.screenshot({path:'/tmp/al-'+variant+'-home.png'});
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'Setup wider than screen');
  console.log((await p.locator('body').innerText()).slice(0,560));
  await p.selectOption('#voice','off');
@@ -20,7 +21,7 @@ const assert=require('node:assert/strict');
   await p.waitForSelector('.challenge-core');
   const t=await p.locator('.challenge-core').innerText();
   assert.equal(t,require(process.cwd()+'/guided.js')[i].text);
-  if(i===2)await p.screenshot({path:'/tmp/al-trial.png'});
+  if(i===2)await p.screenshot({path:'/tmp/al-'+variant+'-trial.png'});
   await p.click('[data-do=advance]');
  }
  await p.click('#trial .review summary:first-child >> nth=0');

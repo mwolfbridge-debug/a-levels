@@ -3,7 +3,8 @@
 (function(root) {
 'use strict';
 const node=typeof module!=='undefined'&&module.exports;
-const engine=node?require('./physics.js'):root.Physics;
+const engines={physics:node?require('./physics.js'):root.Physics,
+  ...(node?require('./subjects.js'):root.Subjects)};
 const original=node?require('./guided.js'):root.GuidedPhysics;
 const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZΩ'];
 const defaults=['an astronomical observatory','a beehive','a courtroom','a dance studio',
@@ -27,11 +28,13 @@ function trialOf(premises,config,rng){
   return trial;
 }
 function planRound(config,history=[],rng=Math.random){
-  const {guided=false,mode='free',key=letterKey}=config;
+  const {subject='physics',mode='free',key=letterKey}=config;
+  const engine=engines[subject],guided=subject==='physics'&&config.guided;
+  if(!engine?.next)throw new RangeError('Select a subject.');
   const n=guided?1:config.n, count=guided?1:config.count;
   const size=guided?original.length:config.trialsPerRound??suggestedTrials(n);
   if(!Number.isSafeInteger(size)||size<1)throw new RangeError('Enter a positive whole number of trials.');
-  const memory=!guided&&config.carry?history.slice(-n):[];
+  const memory=!guided&&config.carry&&history.every(t=>t.subject===subject&&!t.guided)?history.slice(-n):[];
   const entries=[],patterns=Array.from({length:count},()=>[]);
   const roundKey=mode==='round'?shuffled(key,rng):key;
   function linksFor(lane){
@@ -56,6 +59,8 @@ function planRound(config,history=[],rng=Math.random){
     while(entries.length<=index){
       const target=memory.at(-n);
       const trial=trialOf(guided?[original[entries.length]]:draw(target),config,rng);
+      trial.subject=subject;
+      trial.guided=!!guided;
       const cues=mode==='shuffle'?shuffled(key,rng):roundKey;
       const worlds=mode==='free'?{}:Object.fromEntries(trial.letters.map(l=>[l,cues[l]]));
       entries.push({trial,target,worlds,notes:{}});
@@ -86,11 +91,18 @@ function summary(entry,position,n){
   return result;
 }
 const stereoRows=t=>t.premises.map(p=>p.clauses);
-function example(index,stereo=false){
-  return {trial:trialOf([original[index]],{stereo},Math.random),worlds:{}};
+// Keep the demonstration the same in the text, solo and combined voices.
+const examples={physics:original};
+function example(index,stereo=false,subject='physics'){
+  if(!examples[subject]){
+    let seed=201;
+    const rng=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
+    examples[subject]=engines[subject].generate({count:2,n:1,rate:1,links:2,rng});
+  }
+  return {trial:trialOf([examples[subject][index]],{stereo},Math.random),worlds:{}};
 }
-function headphoneDemo(lane){
-  const demo=example(1,true);
+function headphoneDemo(lane,subject){
+  const demo=example(1,true,subject);
   if(lane!=null)demo.trial.soloLane=lane;
   return demo;
 }

@@ -17,7 +17,107 @@ const defaults={guided:false,palaceNumbers:false,stereo:false,androidMedia:true,
 const trialCount=$('trialsPerRound');
 const trialLabel=n=>n===1?'1 trial':n+' trials';
 let customTrials=null;
-let lastVolume=80,log=[],run=null,clock=null,previewing=false,quickFlow=false;
+let lastVolume=80,log=[],run=null,clock=null,previewing=false;
+// The same three controls stay in place whether a panel or a trial is open.
+const subjects={
+  physics:{name:'Physics',tip:'Heat, stored energy and useful work account for the input.'},
+  maths:{name:'Maths',tip:'The fraction of a turn covered by a sector gives its fraction of the disc’s area.'},
+  biology:{name:'Biology',tip:'Subtract carbon lost in respiration before splitting the remaining carbon between stores.'},
+  chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
+};
+let subject='physics',view='home',demoSubject;
+function sessionKey(s){
+  // Volume and tempo are the two changes we can apply to a running session.
+  const {volume,premiseRate,...fixed}=s;
+  return JSON.stringify(fixed);
+}
+function needsRestart(s){
+  return !!run&&run.paused&&sessionKey(s)!==run.initial;
+}
+function launcher(s=settings()){
+  const playing=run&&!run.paused;
+  const changed=needsRestart(s);
+  const name=subjects[subject].name;
+  $('subject-name').textContent=name;
+  $('n-summary').textContent=s.n+'-back';
+  $('subject-message').hidden=!run;
+  $('edit-message').hidden=!run;
+  $('edit-message').textContent=changed?'Play starts a new session with these settings.':
+    'Paused. Adjust speed and volume here. Changing other settings starts a new session on Play.';
+  $('play-label').textContent=playing?'Pause':run&&!changed?'Resume':'Play';
+  $('start').classList.toggle('is-playing',!!playing);
+  if(run)$('start').dataset.do='pause';else delete $('start').dataset.do;
+  for(const b of $('subjects').querySelectorAll('[data-subject]')){
+    b.setAttribute('aria-pressed',String(subject===b.dataset.subject));
+  }
+  $('guided-option').hidden=subject!=='physics';
+  if(demoSubject!==subject){
+    demoSubject=subject;
+    showDemos();
+  }
+}
+function showScreen(next){
+  view=next;
+  $('app').dataset.view=next;
+  for(const id of ['subjects','setup','playing','done'])$(id).hidden=next!==id;
+  $('subject-button').setAttribute('aria-expanded',String(next==='subjects'));
+  $('customise-button').setAttribute('aria-expanded',String(next==='setup'));
+  const downloads=document.querySelector('.downloads details');
+  if(downloads)downloads.open=false;
+  launcher();
+  window.scrollTo(0,0);
+}
+function showPanel(next){
+  const closing=next===view;
+  if(run&&!run.paused)pause();
+  if(previewing)silence();
+  if(view==='setup')save();
+  if(!closing&&next==='setup'){
+    historyView();refresh();
+  }
+  showScreen(closing?(run?'playing':$('done').hasChildNodes()?'done':'home'):next);
+}
+function chooseSubject(chosen){
+  if(!Object.hasOwn(subjects,chosen))return;
+  if(chosen!==subject){
+    if(run)end(true);
+    $('done').replaceChildren();
+    subject=chosen;
+    warm=null;
+    refresh();save();
+  }
+  showScreen(run?'playing':'home');
+  $('subject-button').focus({preventScroll:true});
+}
+function playOrPause(flow=false){
+  if(run&&!run.paused){pause();return}
+  const bad=$('options').querySelector(':invalid:not(fieldset)');
+  if(bad){
+    showScreen('setup');
+    for(let el=bad.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+    bad.reportValidity();return;
+  }
+  const s=settings();
+  if(s.palaceNumbers&&(!s.numbers||s.numbers.stereo&&!numberKit.audio.trioAvailable(numberKit.data))){
+    showScreen('setup');$('numbers-options').open=true;refreshNumbers();
+    $('palace-load').scrollIntoView({block:'center'});return;
+  }
+  save();
+  if(run&&!flow&&!needsRestart(s)){
+    if(previewing)silence();
+    showScreen('playing');pause();return;
+  }
+  if(run)end(true);
+  start(flow);
+}
+$('subject-button').onclick=()=>showPanel('subjects');
+$('customise-button').onclick=()=>showPanel('setup');
+$('close-options').onclick=()=>{showPanel('setup');$('customise-button').focus({preventScroll:true})};
+$('subjects').onclick=e=>{
+  const b=e.target.closest('button[data-subject]');
+  if(b)chooseSubject(b.dataset.subject);
+};
+$('start').disabled=false;
 function choose(id,values,label){
   $(id).replaceChildren(...values.map(v=>new Option(label(v),v)));
 }
@@ -120,7 +220,7 @@ function refreshNumbers(){
   $('pal-test').disabled=missing||!spoken;
   setPalaceReady(!missing);
   const s=numberKit.game.normaliseSettings(readNumbers()),minutes=+$('loci').value;
-  $('palace-summary').textContent='Each palace lasts '+duration(minutes)+'. A fresh '+s.n+'-back begins after the cue. Number trials never change your physics comparisons.';
+  $('palace-summary').textContent='Each palace lasts '+duration(minutes)+'. A fresh '+s.n+'-back begins after the cue. Number trials never change your premise comparisons.';
   $('pal-trio-rule').textContent=stereo?numberKit.game.channelRule(s.rule,listening)+
     (s.n===1&&s.count===1&&s.rule!=='any'?' The match rate is capped at 50% here to prevent a third repetition.':''):'';
   if(missing){$('pal-help').textContent='';return}
@@ -177,6 +277,7 @@ function restore(){
   let stored={};
   try{stored=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
   const p=stored.settings||{};
+  subject=Object.hasOwn(subjects,p.subject)?p.subject:'physics';
   palacePrefs=p.numbers||null;
   log=Array.isArray(stored.log)?stored.log:[];
   for(const [id,fallback] of Object.entries(defaults)){
@@ -207,6 +308,8 @@ function settings(){
     s[id]=typeof fallback==='boolean'?el.checked:typeof fallback==='number'?
       (el.value!==''&&el.validity.valid?+el.value:fallback):el.value;
   }
+  s.subject=subject;
+  if(subject!=='physics')s.guided=false;
   s.premiseRate=premiseSpeeds[modeFor(s.stereo)];
   if(s.stereo)s.voice='recorded';
   if(s.palaceNumbers&&numberKit)s.numbers=numberKit.game.normaliseSettings(readNumbers());
@@ -217,7 +320,7 @@ function settings(){
 }
 let warm=null,warmTimer,saveTimer;
 function planKey(s){
-  return JSON.stringify([s.guided,s.stereo,s.n,s.trialsPerRound,s.carry,s.count,s.links,s.probability,s.prefix,s.suffix,s.mode,s.key]);
+  return JSON.stringify([s.subject,s.guided,s.stereo,s.n,s.trialsPerRound,s.carry,s.count,s.links,s.probability,s.prefix,s.suffix,s.mode,s.key]);
 }
 // Fetch only the first playable prompt once settings have settled. Speech
 // playback and context unlock still happen inside the user's tap.
@@ -240,7 +343,8 @@ function saveSoon(){
 function save(){clearTimeout(saveTimer);
   // An omitted count follows N. An explicit count stays fixed across level changes.
   const prefs=settings();
-  if(prefs.guided)Object.assign(prefs,{n:+$('n').value,count:+$('count').value,links:$('links').value,
+  prefs.guided=$('guided').checked;
+  if(prefs.subject==='physics'&&prefs.guided)Object.assign(prefs,{n:+$('n').value,count:+$('count').value,links:$('links').value,
     trialsPerRound:customTrials,probability:+$('probability').value,carry:$('carry').checked});
   prefs.premiseSpeeds={...premiseSpeeds};
   prefs.mediaRouteVersion=2;
@@ -252,7 +356,7 @@ function save(){clearTimeout(saveTimer);
   catch{$('toast').textContent='This browser could not save your settings or history.';$('toast').classList.add('visible')}
 }
 function showTempo(s){
-  const value=s.premiseRate, unavailable=s.voice==='off'||run?.phase==='guide'||run?.phase==='loci';
+  const value=s.premiseRate, unavailable=s.voice==='off'||view!=='setup'&&(run?.phase==='guide'||run?.phase==='loci');
   $('premise-tempo').hidden=unavailable;
   tempoPicker.disabled=unavailable;
   if(+tempoPicker.value!==value)tempoPicker.value=String(value);
@@ -269,17 +373,17 @@ function changeTempo(value){
   const session=run;
   session?.live?.sync();
   if(run!==session)return;
-  const s=session?.config||settings();
-  if(!tempos.includes(value)||s.voice==='off'||run?.phase==='guide'||run?.phase==='loci'){
+  const s=view==='setup'?settings():session?.config||settings();
+  if(!tempos.includes(value)||s.voice==='off'||view!=='setup'&&(run?.phase==='guide'||run?.phase==='loci')){
     showTempo(s);return;
   }
   if(value===s.premiseRate)return;
   premiseSpeeds[modeFor(s.stereo)]=value;
-  if(!session){
+  if(!session||session.config.stereo!==s.stereo){
     silence();
     refresh('premise-rate');
   }else{
-    s.premiseRate=value;
+    s.premiseRate=session.config.premiseRate=value;
     session.audio.clear();
     showTempo(s);
     // Rebuild buffered speech from the last heard trial. A thinking interval
@@ -313,11 +417,17 @@ function volume(){
     else if(output)output.setLevel(v/Math.max(1,run.live.level));
   }
 }
-const demoLines=game.stereoRows(game.headphoneDemo().trial)[0];
+function showDemos(){
+  const demoLines=game.stereoRows(game.headphoneDemo(null,subject).trial)[0];
 $('sound-solos').innerHTML=demoLines.map((text,i)=>
   '<button type="button" data-lane="'+i+'" aria-label="Hear '+game.positions[i].toLowerCase()+' only. '+escape(voiceNames[i])+'. '+escape(text)+'"><span>'+
   '<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1 1L10 6L1 11Z" fill="currentColor"/></svg>'+
   game.positions[i]+'</span><small>'+escape(voiceNames[i])+'</small><b>'+escape(text)+'</b></button>').join('');
+$('comparison').innerHTML=[0,1].map(i=>game.example(i,false,subject).trial.premises[0]).map((p,i)=>
+  '<p>'+escape(p.text)+'</p><button type="button" class="small-btn" data-example="'+i+'">Hear trial '+(i+1)+'</button>').join('');
+$('worked').textContent=game.example(1,false,subject).trial.premises[0].explanation;
+  $('subject-tip').textContent=subjects[subject].tip;
+}
 function resetDemo(){
   $('sound-note').textContent='Tap a voice to hear it alone. If either side plays in both ears, turn off mono audio on your device.';
   for(const b of document.querySelectorAll('[data-lane]'))b.classList.remove('playing');
@@ -330,7 +440,7 @@ async function demo(lane){
   $('sound-note').textContent=lane==null?'All three positions · One premise':game.positions[lane]+' only';
   for(const b of document.querySelectorAll('[data-lane]'))b.classList.toggle('playing',lane==null||+b.dataset.lane===lane);
   try{
-    const entry=game.headphoneDemo(lane);
+    const entry=game.headphoneDemo(lane,subject);
     const ready=player.prepareTrial(entry.trial,parts(s));
     await narrate(entry,{...s,readKey:false},token,ready);
     if(token===generation)resetDemo();
@@ -355,14 +465,12 @@ function stereoCard(trial){
   }).join('');
 }
 
-$('comparison').innerHTML=window.GuidedPhysics.slice(0,2).map((p,i)=>
-  '<p>'+escape(p.text)+'</p><button type="button" class="small-btn" data-example="'+i+'">Hear trial '+(i+1)+'</button>').join('');
-$('worked').textContent=window.GuidedPhysics[1].explanation;
 function refresh(changed){
   refreshNumbers();
   warmFirst();
   const s=settings(),silent=s.voice==='off',manual=s.cadence==='manual';
   const pace=manual||silent&&!s.interval?'Manual':s.interval?s.interval+' s '+(s.cadence==='after'?'to think':'per trial'):'Continuous speech';
+  launcher(s);
   $('pattern-options').hidden=s.guided;
   for(const el of [$('probability'),$('carry'),trialCount,$('n'),$('links'),$('count')]){
     el.disabled=s.guided;
@@ -420,7 +528,7 @@ function refresh(changed){
   $('gap').disabled=silent||s.count===1;
   $('rate').disabled=$('digits').disabled=silent;
   $('rule').textContent=(noComparison?'This round contains only warm-up trials. ':'Trial '+(s.n+1)+' is your first comparison. Compare it with trial 1. ')+
-    (s.count===1?'Decide whether both transfers can be true together.':'Compare each premise with its own position. All '+s.count+' comparisons must fit for a match.');
+    (s.count===1?'Decide whether both premises can be true together.':'Compare each premise with its own position. All '+s.count+' comparisons must fit for a match.');
   $('timing').textContent=manual?'Choose Next trial when you are ready.':s.interval===0?
     (silent?'Text with zero seconds waits for you to advance.':'Flow plays trials continuously with no thinking pause.') :
     (s.cadence==='starts'?'Timing starts with each prompt. Speech always finishes before the next trial.':'The countdown begins after the last word.')+' Choose Flow for continuous speech.';
@@ -513,7 +621,7 @@ async function preview(index){
     if(!s.volume){
       $('feedback').textContent='Audio is muted. Raise the master volume to hear the recording.';return;
     }
-    const entry=index==null?game.audioSample(s):game.example(index,s.stereo);
+    const entry=index==null?game.audioSample(s):game.example(index,s.stereo,subject);
     if(index!=null)s.readKey=false;
     const ready=s.voice==='recorded'?player.prepareTrial(entry.trial,parts(s)).catch(()=>null):null;
     const keyUnavailable=await narrate(entry,s,token,ready,()=>{
@@ -539,7 +647,7 @@ function stage(phase,length=0){
 function position(){return run.rounds*run.plan.size+run.i+1}
 function progress(){
   const current=run.i+1, total=run.plan.size;
-  return '<div class="meta-row"><span class="level-tag">Round '+(run.rounds+1)+' · '+run.config.n+'-back</span>'+
+  return '<div class="meta-row"><span class="level-tag">Round '+(run.rounds+1)+'</span>'+
     '<div class="progress"><progress aria-label="Trial in round" value="'+current+'" max="'+total+'"></progress>'+
     '<span class="small">'+current+' / '+total+'</span></div></div>';
 }
@@ -562,10 +670,10 @@ function review(results){
 function mappingForm(entry){
   const fields=entry.trial.letters.map(l=>'<label><span>World '+l+'</span><input data-world="'+l+'" maxlength="64" value="'+escape(entry.worlds[l])+'" placeholder="Imagine a setting"></label>');
   entry.trial.premises.forEach((p,i)=>{
-    const label='Transfer '+(i+1);
+    const label='Premise '+(i+1);
     fields.push('<label><span>'+label+'</span><input data-link="'+i+'" aria-label="'+escape(p.text)+'" maxlength="120" value="'+escape(entry.notes[label])+'" placeholder="Imagine the mechanism"></label>');
   });
-  return '<details><summary>My world map · optional</summary><p class="small">Give the energy transfer a setting you can recall. Notes appear in your palace review. The timer keeps running.</p><div class="note">'+fields.join('')+'</div></details>';
+  return '<details><summary>My world map · optional</summary><p class="small">Give each premise a setting you can recall. Notes appear in your palace review. The timer keeps running.</p><div class="note">'+fields.join('')+'</div></details>';
 }
 // Both games use a single audio context. The palace holds only its own
 // sequences. A Worlds plan never receives a number or a response as a trial.
@@ -667,6 +775,7 @@ function respondNumber(answer,lane){
 
 function render(){
   const {phase,paused,config:s,rounds,i,error}=run;
+  launcher(s);
   showTempo(s);
   const size=run.plan.size;
   const entry=current(),palace=phase==='guide'||phase==='loci',thinking=phase==='think';
@@ -678,36 +787,36 @@ function render(){
       (readWorlds(s)?button('noKey','Skip spoken key'):'');
   }else if(paused){
     title='Paused';caption='Both timers are paused.';
-    actions=button('pause','Resume','primary');
+    if(needsRestart(settings()))caption='Play starts a new session with your changes.';
   }else if(palace){
     title='Imagi Loci';caption='Now build your learning palace.'+(run.cueMissed?' The voice cue was unavailable.':'');
-    body='<div class="challenge-card"><p class="challenge-core">Walk your familiar route.</p><p class="challenge-extra">At each stop, recall one world. Bring its connections to life, then remember the energy split.</p></div>';
+    body='<div class="challenge-card"><p class="challenge-core">Walk your familiar route.</p><p class="challenge-extra">At each stop, recall one world. Bring its connections to life, then remember the relationships.</p></div>';
     if(s.numbers){
-      caption='Pair each sequence with a scene on your route. Keep the energy transfers in mind.';
+      caption='Pair each sequence with a scene on your route. Keep the links in mind.';
       if(run.cueMissed)caption+=' The voice cue was unavailable.';
       if(phase==='loci')body='<div id="palace-board"></div>';
     }
-    actions=(phase==='guide'?button('beginLoci','Start timer now','primary'):'')+button('pause','Pause');
+    actions=(phase==='guide'?button('beginLoci','Start timer now','primary'):'');
     after='<details class="review"><summary>Revisit '+trialLabel(size)+'</summary>'+review(run.results.slice(-size))+'</details>';
   }else{
     const hidden=s.hide&&s.voice!=='off'&&!run.revealed;
-    title=thinking?'Trace the transfer':s.count>1?'Listen to the premises':'Listen to the premise';
+    title='';
     caption=entry.target?'Compare with trial '+(position()-s.n)+'.':
       !s.carry&&size<=s.n?'Warm-up · This round ends before the first comparison.':
-      'Warm-up · Hold this transfer. Your first comparison is trial '+((s.carry?0:rounds*size)+s.n+1)+'.';
+      'Warm-up · First comparison on trial '+((s.carry?0:rounds*size)+s.n+1)+'.';
     const key=Object.entries(entry.worlds).filter(([,w])=>w).map(([l,w])=>l+' — '+escape(w)).join(' · ');
     body='<div class="challenge-card">'+(hidden?'<p class="challenge-core">Imagine the connections.</p>':
       (entry.trial.stereo?stereoCard(entry.trial):'<p class="challenge-core">'+game.lines(entry.trial).map(line=>'<span>'+escape(line)+'</span>').join('')+'</p>')+
       (key?'<p class="challenge-extra" id="legend">'+key+'</p>':'<p class="small" id="legend"></p>'))+
       (s.hide&&s.voice!=='off'?button('reveal',hidden?'Reveal prompt':'Conceal prompt','small-btn'):'')+'</div>';
     if(thinking||phase==='listen'||phase==='loading'){
-      actions=(phase==='loading'?'':button('advance',i+1===size?'Begin Imagi Loci':'Next trial','primary'))+button('pause','Pause')+
+      actions=(phase==='loading'?'':button('advance',i+1===size?'Begin Imagi Loci':'Next trial','primary'))+
         (s.voice!=='off'&&phase!=='loading'?button('replay','Replay'):'');
     }
     if(thinking&&!hidden)after=mappingForm(entry);
   }
   const timed=run.span>0;
-  $('trial').innerHTML=progress()+'<h2>'+title+'</h2><p class="small" style="margin-top:8px">'+caption+'</p>'+body+
+  $('trial').innerHTML=progress()+'<h2'+(title?'':' hidden')+'>'+title+'</h2><p class="trial-caption small">'+caption+'</p>'+body+
     '<div class="panel"><div class="timer-line"><div class="status">'+(error?'Narration unavailable':paused?'Paused':phase==='guide'?'Listening':palace?'Consolidation':thinking?'Thinking':'Trial '+position())+'</div>'+
     '<div id="timer" class="timer" role="timer">'+(timed?'':thinking?'∞':'')+'</div></div>'+
     (timed?'<div class="timer-track"><span id="timerBar"></span></div>':'')+'<div class="actions">'+actions+button('end','End session','subtle')+'</div>'+after+'</div>';
@@ -768,7 +877,7 @@ function record(){
 function checkpoint(){
   if(!run.results.length)return;
   const {date,config:s,rounds,results}=run;
-  const summary={date,n:s.n,guided:s.guided,stereo:s.stereo,trialsPerRound:s.trialsPerRound,count:s.count,links:s.links,rounds,total:results.length,
+  const summary={date,subject:s.subject,n:s.n,guided:s.guided,stereo:s.stereo,trialsPerRound:s.trialsPerRound,count:s.count,links:s.links,rounds,total:results.length,
     seconds:Math.floor(elapsed()/1000),recent:results.slice(-10)};
   if(run.numbers)summary.numbers=run.numbers;
   log=[summary,...log.filter(l=>l.date!==date)].slice(0,20);
@@ -778,7 +887,7 @@ function historyView(){
   $('history').querySelector('summary').textContent='Training history ('+log.length+')';
   if(!$('history').open){$('recents').replaceChildren();return}
   $('recents').innerHTML=log.length?log.map(l=>'<details><summary>'+escape(new Date(l.date).toLocaleString())+' · '+l.total+' trials</summary>'+
-    '<p>'+l.n+'-back · '+(l.guided?'Original ten · ':'')+(l.stereo?'Headphones · ':'')+l.count+' premise'+(l.count===1?'':'s')+' · '+escape(l.links)+' shared letter'+(l.links==='1'?'':'s')+' · '+l.rounds+' Imagi Loci</p>'+
+    '<p>'+escape(subjects[l.subject]?.name||'Physics')+' · '+l.n+'-back · '+(l.guided?'Original ten · ':'')+(l.stereo?'Headphones · ':'')+l.count+' premise'+(l.count===1?'':'s')+' · '+escape(l.links)+' shared letter'+(l.links==='1'?'':'s')+' · '+l.rounds+' Imagi Loci</p>'+
     (l.numbers?numberSummary(l.numbers):'')+review(l.recent)+'</details>').join('')+
     '<p class="small">The latest ten trials from each of your last twenty sessions are saved here.</p><div class="actions">'+
     button('export','Export history','small-btn')+button('clear','Clear history','small-btn danger')+'</div>':
@@ -1225,7 +1334,7 @@ async function present(){
     if(s.voice!=='off'){
       stage('loading');render();
       run.loadingMessage=setTimeout(()=>{
-        if(token===generation&&run?.phase==='loading')$('trial').querySelector('h2').textContent='Preparing audio…';
+        if(token===generation&&run?.phase==='loading')$('trial').querySelector('.status').textContent='Preparing audio…';
       },300);
       if(canQueue(s)){startQueue();return}
       const audio=ready(run.i);
@@ -1312,6 +1421,7 @@ function pause(){
     if(!run||run.paused)return;
   }
   if(run.paused){
+    if(view!=='playing')showScreen('playing');
     run.paused=false;run.since=now();run.error='';
     player.resumePlayback();mediaState('playing');
     if(run.palace||canQueue(run.config)&&['think','loci','guide'].includes(run.phase)){render();startQueue();return}
@@ -1380,7 +1490,7 @@ function bindPlayback(session){
   const media=navigator.mediaSession;
   if(!media)return;
   try{
-    media.metadata=new MediaMetadata({title:'A-Levels Relational',artist:session.config.n+'-back · Physics Level 1'});
+    media.metadata=new MediaMetadata({title:'A-Levels Relational',artist:session.config.n+'-back · '+subjects[session.config.subject].name+' Level 1'});
   }catch{}
   // MediaSource is seekable, but jumping past an unheard stimulus would
   // silently corrupt comparisons. The headset track buttons retain their
@@ -1402,13 +1512,13 @@ function bindPlayback(session){
 }
 function start(flowOnly=false){
   silence();
-  quickFlow=flowOnly;
   const s=settings();
+  const initial=sessionKey(s);
   if(s.palaceNumbers&&(!s.numbers||s.numbers.stereo&&!numberKit.audio.trioAvailable(numberKit.data))){refreshNumbers();return}
   if(flowOnly){s.interval=0;s.cadence='starts'}
   // A local file viewer may refuse History API writes. In-game navigation still works.
   try{if(!history.state?.crossPlaying)history.pushState({crossPlaying:true},'')}catch{}
-  run={config:s,limit:s.duration*60000,elapsed:0,since:now(),paused:false,date:Date.now(),
+  run={config:s,initial,limit:s.duration*60000,elapsed:0,since:now(),paused:false,date:Date.now(),
     i:0,rounds:0,results:[],audio:new Map(),error:''};
   run.wasHidden=!!document.hidden;
   if(s.numbers)run.numbers={listening:s.numbers.listening,score:numberKit.game.emptyScore(),heard:0,skipped:0};
@@ -1416,10 +1526,8 @@ function start(flowOnly=false){
     startPlayback();
     if(!run.controls.streaming&&(s.numbers?.speak||s.voice==='recorded'||['heart','emma'].includes(s.guide)))player.prepare();
   }
-  $('live-tempo').append($('premise-tempo'));
-  $('live').append($('master'));
-  $('master').hidden=s.voice==='off'&&!s.numbers?.speak;
-  $('setup').hidden=$('done').hidden=true;$('playing').hidden=false;
+  $('done').replaceChildren();
+  showScreen('playing');
   clock=setInterval(tick,100);
   newRound();
 }
@@ -1429,26 +1537,22 @@ function end(back=false){
   if(run.phase==='think')record();
   freeze();checkpoint();
   $('playing').hidden=true;
-  $('tempo-home').before($('premise-tempo'));
-  $('master-home').before($('master'));
   const {rounds,results,numbers}=run;
   run=null;
   $('trial').replaceChildren();
   if(!back){
-    $('done').hidden=false;
-    $('done').innerHTML='<nav class="session-nav">'+button('back','‹ Back to settings','small-btn')+
-      '<a class="back-link" href="/emergent-imagination/">All worlds</a></nav><h2>Session complete</h2><p class="lead">'+results.length+
-      (results.length===1?' trial':' trials')+' · '+rounds+' Imagi Loci</p>'+numberSummary(numbers)+'<div class="actions">'+button('again','Start another session','primary')+
-      button('back','Change settings')+'</div>'+(results.length?'<details class="review"><summary>Review this session</summary>'+review(results)+'</details>':'');
-    window.scrollTo(0,0);
+    $('done').innerHTML='<h2>Session complete</h2><p class="lead">'+results.length+
+      (results.length===1?' trial':' trials')+' · '+rounds+' Imagi Loci</p>'+numberSummary(numbers)+
+      (results.length?'<details class="review"><summary>Review this session</summary>'+review(results)+'</details>':'')+
+      '<div class="actions">'+button('back','Done')+'</div>';
+    showScreen('done');
   }
 }
 function setup(){
   run?.live?.sync();
   if(run)end(true);
-  $('done').hidden=$('playing').hidden=true;
-  $('setup').hidden=false;$('done').replaceChildren();
-  $('feedback').textContent='';historyView();refresh();window.scrollTo(0,0);
+  $('done').replaceChildren();
+  $('feedback').textContent='';historyView();refresh();showScreen('home');
 }
 function change(e){
   const id=e.target.id;
@@ -1456,7 +1560,7 @@ function change(e){
   if(id==='n'&&customTrials===null)trialCount.value=game.suggestedTrials(+$('n').value);
   if(e.target===trialCount&&trialCount.validity.valid)customTrials=trialCount.valueAsNumber;
   if(id==='volume'){volume();saveSoon();return}
-  if(run||!id)return;
+  if((run&&view!=='setup')||!id)return;
   silence();$('feedback').textContent='';
   refresh(id);saveSoon();
 }
@@ -1468,7 +1572,7 @@ $('app').addEventListener('input',e=>{
     entry.worlds[input.dataset.world]=input.value;
     $('legend').textContent=Object.entries(entry.worlds).filter(([,v])=>v.trim()).map(([l,w])=>l+' — '+w).join(' · ')||'Give each letter a world from a different field.';
   }else if(input.dataset.link!==undefined){
-    entry.notes['Transfer '+(+input.dataset.link+1)]=input.value;
+    entry.notes['Premise '+(+input.dataset.link+1)]=input.value;
   }
 });
 $('options').addEventListener('change',save);
@@ -1488,7 +1592,7 @@ $('lock-adapt').onclick=()=>{
   if($('palaceNumbers').checked&&numberKit)$('pal-speak').checked=true;
   refresh('voice');save();
 };
-$('quick-flow').onclick=()=>{if($('options').reportValidity()){save();start(true)}};
+$('quick-flow').onclick=()=>playOrPause(true);
 $('autoTrials').onclick=()=>{
   customTrials=null;
   trialCount.value=game.suggestedTrials(+$('n').value);
@@ -1498,10 +1602,11 @@ $('restore').onclick=()=>{
   for(const l of game.LETTERS)$('key-'+l).value=game.letterKey[l];
   silence();save();
 };
-$('options').onsubmit=e=>{e.preventDefault();save();start()};
+$('options').onsubmit=e=>{e.preventDefault();playOrPause()};
 $('app').addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!b||b.disabled)return;
+  if(b.id==='start'){playOrPause();return}
   if(b.dataset.tempo!==undefined){changeTempo(+b.dataset.tempo);return}
   if(b.dataset.seconds!==undefined){$('interval').value=b.dataset.seconds;change({target:$('interval')});return}
   if(b.dataset.example!==undefined){preview(+b.dataset.example);return}
@@ -1513,7 +1618,6 @@ $('app').addEventListener('click',e=>{
   }
   switch(b.dataset.do){
     case 'back':setup();if(history.state?.crossPlaying)history.back();break;
-    case 'again':start(quickFlow);break;
     case 'pal-yes':case 'pal-no':respondNumber(b.dataset.do==='pal-yes');break;
     case 'advance':advance();break;
     case 'replay':if(!run.paused&&['think','listen','loading'].includes(run.phase)){restartAudio();present()}break;
@@ -1537,6 +1641,13 @@ $('app').addEventListener('click',e=>{
   }
 });
 document.addEventListener('keydown',e=>{
+  if(view==='setup'||view==='subjects'){
+    if(e.key==='Escape'&&!e.target.closest?.('.downloads')){
+      const origin=view==='setup'?'customise-button':'subject-button';
+      showPanel(view);$(origin).focus({preventScroll:true});
+    }
+    return;
+  }
   if(run?.config.numbers?.keyboard&&!run.paused&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
       !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&['f','j','d','k'].includes(e.key.toLowerCase())){
     run.live?.sync();
@@ -1590,7 +1701,9 @@ function connectNumberGame(){
     if(!show){
       try{frame.contentWindow.__numberTrainer?.stop()}catch{}
       frame.remove();frame=null;
-      open.focus({preventScroll:true});
+      showScreen('setup');
+      $('numbers-options').open=true;
+      open.focus();
       warmFirst();
       return;
     }

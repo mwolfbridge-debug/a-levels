@@ -200,8 +200,23 @@ public final class MainActivity extends Activity {
     }
 
     private void back() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else moveTaskToBack(true);
+        WebView current = web;
+        if (current == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        // The two start-screen panels are inline, with no history entry.
+        // Leave the Sentience overlay through its own navigation first.
+        current.evaluateJavascript(
+                "(()=>{if(!document.getElementById('number-room')?.hidden)return false;"
+                + "const panel=document.querySelector('#subject-button[aria-expanded=true],"
+                + "#customise-button[aria-expanded=true]');"
+                + "if(!panel||panel.disabled)return false;panel.click();return true})()",
+                handled -> {
+                    if (web != current || isFinishing() || isDestroyed() || "true".equals(handled)) return;
+                    if (current.canGoBack()) current.goBack();
+                    else moveTaskToBack(true);
+                });
     }
 
     @Override public void onBackPressed() {

@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const physics=require('../physics.js');
+const subjects=require('../subjects.js');
 const guided=require('../guided.js');
 const rounds=require('../rounds.js');
 const speech=require('../speech.js');
@@ -23,7 +24,7 @@ test('All 27 device labels, including possessives, have distinct recordings on e
   }
 });
 
-test('Recorded vocabulary reproduces each fraction, device and ratio in order',()=>{
+test('All four subjects reproduce their text in order in mono and three-way narration',()=>{
   let seed=792;
   const rng=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
   const check=(line,lane)=>{
@@ -38,13 +39,15 @@ test('Recorded vocabulary reproduces each fraction, device and ratio in order',(
     row.clauses.forEach(check);
   }
   guided.forEach(verify);
-  for(const links of ['mixed',1,2,3])for(const rate of [0,1]){
-    physics.generate({count:600,n:3,rate,links,rng,alphabet:rounds.LETTERS.join('')}).forEach(verify);
+  for(const engine of [physics,subjects.maths,subjects.biology,subjects.chemistry]){
+    for(const links of ['mixed',1,2,3])for(const rate of [0,1]){
+      engine.generate({count:600,n:3,rate,links,rng,alphabet:rounds.LETTERS.join('')}).forEach(verify);
+    }
   }
 });
 
 test('Pitch-preserving narration renders non-silent PCM and respects speed and gaps',async()=>{
-  const decoder={sampleRate:16000,decodeAudioData(){throw Error('Physics narration should use local samples')}};
+  const decoder={sampleRate:16000,decodeAudioData(){throw Error('Narration should use local samples')}};
   const read=(premises,premiseRate,gap=0)=>speech.buildTrialSequence({premises},{premiseRate,gap},decoder);
   const sample=guided.slice(0,2);
   const normal=await read(sample,1);
@@ -54,7 +57,9 @@ test('Pitch-preserving narration renders non-silent PCM and respects speed and g
   assert.equal(fast.markers[1].start-fast.markers[0].end,.5);
   assert.ok(Math.abs((fast.duration-.5)*1.8-normal.duration)<.01);
   assert.ok(Math.abs((slow.duration-.5)*.25-normal.duration)<.01);
-  for(const item of [normal,fast,slow]){
+  const lessons=await Promise.all(Object.values(subjects).map(engine=>
+    read(engine.generate({count:2,n:1,rate:1,links:3}),1)));
+  for(const item of [normal,fast,slow,...lessons]){
     const peak=item.samples.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
     assert.ok(peak>.1&&peak<=1);
   }

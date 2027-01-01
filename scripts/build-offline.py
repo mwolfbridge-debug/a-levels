@@ -102,9 +102,11 @@ def offline_html():
                         '</p><details><summary>Voice credits</summary>' + credits + '</details>')
     tags = r'[ \t]*<script\b[^>]*\ssrc="([^"?]+)[^"]*"[^>]*>\s*</script>\n?'
     scripts = re.findall(tags, html)
-    required = {'physics.js', 'guided.js', 'rounds.js', 'speech/physics-voices.js',
+    required = {'physics.js', 'subjects.js', 'guided.js', 'rounds.js', 'speech/physics-voices.js',
                 'portable-opus.js', 'live-media.js', 'speech.js', 'cross-domain.js'}
-    if set(scripts) != required or len(scripts) != len(required) or scripts[-1] != 'cross-domain.js':
+    if (set(scripts) != required or len(scripts) != len(required)
+            or scripts[-1] != 'cross-domain.js'
+            or not scripts.index('physics.js') < scripts.index('subjects.js') < scripts.index('rounds.js')):
         raise ValueError(f"Check the local game script list: {scripts}")
     html = re.sub(tags, '', html)
     if re.search(r'<script\s+[^>]*src=|<link[^>]*rel="stylesheet"|<img[^>]*src="(?!data:)', html):

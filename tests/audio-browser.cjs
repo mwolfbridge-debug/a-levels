@@ -19,6 +19,20 @@ for(const lane of [0,1,2,undefined]){
  if(lane===1)validate(a===b&&a>0,'centre');
  if(lane===2)validate(a===0&&b>0,'right');
 }
+// Sample each added subject in both audio modes, including a comparison
+// which draws on three shared identities from two trials earlier.
+for(const subject of ['maths','biology','chemistry']){
+ for(const stereo of [false,true]){
+  const tr=g.planRound({subject,stereo,n:2,count:1,links:'3',probability:50}).ensure(2).trial;
+  const x=await p.prepareTrial(tr,{premiseRate:1.25});
+  validate(x.markers.length===1&&x.duration>0,subject+' missing voice');
+  validate(x.buffer.numberOfChannels===(stereo?2:1),subject+' channels');
+  for(let c=0;c<x.buffer.numberOfChannels;c++){
+   validate(rms(x.buffer.getChannelData(c))>.005,subject+' silent channel '+c);
+  }
+  q([subject,stereo,x.duration]);
+ }
+}
 for(let stereo of [false,true]){
  const tr=g.planRound({stereo,n:1,count:3,prefix:true,suffix:true,probability:50}).ensure(1).trial;
  for(const rate of [1.8,1,.65,.25]){

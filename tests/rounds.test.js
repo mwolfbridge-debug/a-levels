@@ -86,3 +86,22 @@ test('Whole-trial match probability and lazy generation',()=>{
     else assert.ok(Math.abs(matches/30-probability)<4);
   }
 });
+
+test('Changing subject resets the N-back chain and isolates the Physics replay',()=>{
+  const cfg={...config,carry:true,trialsPerRound:15,stereo:true,links:3,count:3};
+  let previous=[];
+  for(const subject of ['physics','maths','biology','chemistry']){
+    const plan=rounds.planRound({...cfg,subject,guided:subject!=='physics'},previous,rng);
+    assert.equal(plan.size,15);
+    assert.ok(!plan.ensure(0).target);
+    for(let i=1;i<15;i++){
+      const entry=plan.ensure(i);
+      assert.equal(entry.target,plan.entries[i-1].trial);
+      assert.equal(entry.trial.subject,subject);
+      assert.deepEqual(entry.trial.premises.map(p=>p.clauses.length),[3,3,3]);
+      assert.equal(entry.trial.letters.length,18);
+      assert.equal(intersection(entry.trial.letters,entry.target.letters).length,9);
+    }
+    previous=plan.history();
+  }
+});

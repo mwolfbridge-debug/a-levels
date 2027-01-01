@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the English Physics narration bank with local CMU Flite voices.
+"""Bake the four A-level subjects' English narration with local CMU Flite voices.
 
 Run from a Debian/Ubuntu machine with libflite1, Node and Python 3.11/3.12.
 Python 3.13+ can use the audioop-lts package. No cloud TTS or network needed.
@@ -31,16 +31,25 @@ def vocabulary():
     js = """
     let seed = 3249832;
     const rng=() => ((seed=Math.imul(1664525,seed)+1013904223)>>>0)/2**32;
-    const phrases=new Set();
-    const collect=row=>(row.clauses||[row.text]).forEach(t=>phrases.add(t));
+    const physics=new Set();
+    const collect=row=>row.clauses.forEach(text=>physics.add(text));
     require('./guided.js').forEach(collect);
-    const physics = require('./physics.js');
-    for(const links of ['mixed',1,2,3])for(const rate of [0,1]) {
-      for(let i=0;i<15;i++) physics.generate({count:100,n:1,links,rate,rng}).forEach(collect);
+    const sample = (engine, visit)=>{
+      for(const links of ['mixed',1,2,3])for(const rate of [0,1]) {
+        for(let i=0;i<15;i++) engine.generate({count:100,n:1,links,rate,rng}).forEach(visit);
+      }
+    };
+    sample(require('./physics.js'),collect);
+    const extra=[new Set(),new Set(),new Set()];
+    for(const engine of Object.values(require('./subjects.js'))){
+      sample(engine,row=>row.clauses.forEach((text,lane)=>{
+        extra[0].add(text);  // mono narrates every clause
+        extra[lane].add(text);
+      }));
     }
-    console.log(JSON.stringify([...phrases]));
+    console.log(JSON.stringify([[...physics],extra.map(set=>[...set])]));
     """
-    phrases = json.loads(subprocess.check_output(["node","-e",js], cwd=ROOT))
+    phrases, more = json.loads(subprocess.check_output(["node","-e",js], cwd=ROOT))
     # Also keep individual readings so a fresh arrangement of these words
     # remains playable without needing a recording for every entire sentence.
     labels = {l+s for l in string.ascii_uppercase+"Ω" for s in ("", "'s")}
@@ -54,7 +63,21 @@ def vocabulary():
                 words.update(tokens)
                 for start in range(0,len(tokens),MAX_WORDS):
                     words.add(" ".join(tokens[start:start+MAX_WORDS]))
-    return sorted(words)
+    # Share entire fractions and ratios with the first bank. Isolating the
+    # factor avoids hundreds of recordings differing only in the numerator.
+    factors = re.compile(r"\b((?:a|two|three|four|five) (?:fifths?|quarters?|thirds?|halves) of|half|twice|three times)\b")
+    def lane_readings(lines):
+        # Each whole phrase needs one mono clip and only the headphone
+        # voices that can speak its clause. Preserve all shared labels.
+        extra = set()
+        for line in lines:
+            for chunk in re.split(r"\b[A-ZΩ](?:'s)?\b|[^A-Za-z' ]", line.replace("’", "'")):
+                for group in factors.split(chunk.lower()):
+                    tokens = group.split()
+                    for start in range(0,len(tokens),MAX_WORDS):
+                        extra.add(" ".join(tokens[start:start+MAX_WORDS]))
+        return sorted(extra - words)
+    return sorted(words), [lane_readings(lines) for lines in more]
 
 class Flite:
     def __init__(self):
@@ -113,15 +136,21 @@ def encode(pcm):
     return base64.b64encode(packed).decode('ascii')
 
 def main():
-    texts = vocabulary()
+    physics, extras = vocabulary()
     engine = Flite()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/"reading.wav"
-        bank = [{key:encode(engine.speak(key,lane,path)) for key in texts} for lane in range(len(VOICES))]
+        # Keep the original synthesis order before adding other subjects.
+        # Flite's voiced excitation depends on the preceding recordings.
+        bank = [{} for _ in VOICES]
+        for readings in ([physics]*len(VOICES),extras):
+            for lane, texts in enumerate(readings):
+                for key in texts:
+                    bank[lane][key]=encode(engine.speak(key,lane,path))
     BANK.parent.mkdir(exist_ok=True)
     BANK.write_text("// English speech generated with CMU Flite (SLT, RMS, AWB).\n"
                     "globalThis.PHYSICS_VOICES="+json.dumps(bank,separators=(",",":"))+";\n", encoding="utf8")
-    print(f"{len(texts)} readings × {len(VOICES)} voices · {BANK.stat().st_size:,} bytes")
+    print(f"{sum(map(len,bank))} readings across {len(VOICES)} voices · {BANK.stat().st_size:,} bytes")
 
 if __name__ == "__main__":
     main()

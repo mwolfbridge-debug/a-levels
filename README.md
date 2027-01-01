@@ -1,8 +1,10 @@
 # A-Levels Relational
 
-Physics Level 1 trains conservation of energy. It is the first topic in the game’s own progression. The level has no official exam-board or UCAT difficulty rating.
+The start screen has three buttons. **Subject** chooses Physics (energy), Maths (sectors and area), Biology (carbon allocation in seedlings) or Chemistry (salt mass in solution). **Customise** groups practice, timing, sound, letter worlds, numbers, Imagi Loci, help, history and downloads. **Play** shows the current premise below the same buttons and switches to Pause or Resume.
 
-Start with a ten-trial 1-back round. For each comparison, picture the transfer and decide mentally whether both descriptions can hold. Review the energy balance during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed from the setup screen. Practice generates new transfers.
+Opening either panel pauses the current session. Speed and volume can change without losing the current trial. Changing the subject ends the session and clears the N-back chain. Other changes apply when Play starts a fresh session. The chosen subject persists locally. Each topic has an introductory Level 1 exercise, with no official exam-board or UCAT difficulty rating.
+
+Start with a ten-trial 1-back round. For each comparison, picture the transfer and decide mentally whether both descriptions can hold. Review the energy balance during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed in Physics under Customise → N-back & premises. Practice generates new transfers.
 
 ## Controls and logic
 
@@ -16,10 +18,11 @@ Start with a ten-trial 1-back round. For each comparison, picture the transfer a
 
 Serve this directory with `python3 -m http.server 8198 --bind 127.0.0.1`. Open `http://127.0.0.1:8198/` and run `node --test tests/*.test.js android/tests/bridge.test.js` to check the logic and audio. The Chrome tests in the release workflow also exercise the offline HTML.
 
-The interface, Imagi Loci, Sentience, shared player and native transport derive from the same owner’s Cross-domain Worlds in dream-unity/Philosophy-of-intelligence at revision 473f32e04f2f932f31b6fbc002755a658079a039. Physics replaces the premise engines. The application uses its own storage keys, downloads and Android package.
+The interface, Imagi Loci, Sentience, shared player and native transport derive from the same owner’s Cross-domain Worlds in dream-unity/Philosophy-of-intelligence at revision 473f32e04f2f932f31b6fbc002755a658079a039. Four subject generators replace the compass premises. The application uses its own storage keys, downloads and Android package.
 
 - `physics.js` draws positive energy splits and evaluates comparisons in integer arithmetic. The test suite independently parses their English.
+- `subjects.js` interprets the same arithmetic as sector area, carbon allocation or solute mass.
 - `guided.js` contains the original ten and their review calculations. `rounds.js` controls rolling history, world cues, probability and optional digits.
 - After changing the spoken vocabulary, regenerate `speech/physics-voices.js` with `python3 scripts/build-voices.py` on a system with libflite1 and Python 3.11 or 3.12. The built-in voices work offline. The device voice depends on the OS.
-- `python3 scripts/build-offline.py` bundles both number and physics training into one HTML file and a ZIP. See [Android instructions](android/README.md) for packaging and screen-off tests.
+- `python3 scripts/build-offline.py` bundles all subjects and number training into one HTML file and a ZIP. See [Android instructions](android/README.md) for packaging and screen-off tests.
 - A successful release publishes the checked game and all three downloads to the web-release branch used by the existing /a-levels/ site module.

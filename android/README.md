@@ -1,10 +1,10 @@
 # A-Levels Relational for Android
 
-This is the Physics trainer with its own Android application ID, `life.poi.alevels`. It installs alongside Cross-domain Worlds. Use Android 8 or later and an up-to-date Android System WebView.
+The A-Levels Relational app uses its own Android application ID, `life.poi.alevels`. It installs alongside Cross-domain Worlds. Use Android 8 or later and an up-to-date Android System WebView.
 
 ## Playback
 
-Select the built-in voices and automatic timing. If offered, **Use locked-screen settings** adjusts incompatible options. Wait for the first trial and the **Android audio** indicator before locking the phone. The media service mixes the queued voices and measures consumed audio frames. The WebView supplies the physics, settings, responses and history. Three-way mode aligns all three clauses of a premise. The next premise waits for the longest voice.
+Open **Subject** to pick Physics, Maths, Biology or Chemistry. In **Customise**, select the built-in voices and automatic timing. If offered, **Use locked-screen settings** adjusts incompatible options. Tap **Play** and wait for the first trial and the **Android audio** indicator before locking the phone. The media service mixes the queued voices and measures consumed audio frames. The WebView supplies the premises, settings, responses and history. Three-way mode aligns all three clauses of a premise. The next premise waits for the longest voice.
 
 Start music in another app before or after training. The trainer leaves audio focus with that app. The **Master volume** slider controls premises, optional digits, Imagi Loci cues and number trials together. The standalone Sentience trainer has its own volume. Device volume buttons affect all media. Device narration, spoken custom keys and previews require the foreground. Headset buttons may control the other player when both are running.
 
@@ -32,4 +32,4 @@ node --test android/tests/bridge.test.js
 bash android/build.sh --test
 ```
 
-The test build produces a game and a separate instrumentation APK signed together. On a fresh Android 15 emulator with no lock credentials, set `ANDROID_SERIAL` to its adb serial and run `bash android/test-screen-off.sh`. This locks and unlocks the emulator, checks original and random physics trials, exercises a second audio player, measures number volume and checks headset control of Sentience. It cannot assess audio quality or manufacturer-specific power management.
+The test build produces a game and a separate instrumentation APK signed together. On a fresh Android 15 emulator with no lock credentials, set `ANDROID_SERIAL` to its adb serial and run `bash android/test-screen-off.sh`. This checks the start screen and Android Back navigation, locks and unlocks the emulator, checks original and random physics trials, exercises a second audio player, measures number volume and checks headset control of Sentience. It cannot assess audio quality or manufacturer-specific power management.

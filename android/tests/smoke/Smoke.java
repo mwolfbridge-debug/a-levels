@@ -83,23 +83,56 @@ public final class Smoke extends Instrumentation {
         return method;
     }
 
+    private void openSettings() throws Exception {
+        js("if($('setup').hidden)$('customise-button').click()");
+        waitFor(5000, () -> yes("!$('setup').hidden"));
+        js("for(const id of ['practice-options','time-options','audio-options','numbers-options'])$(id).open=true");
+    }
+
+    private void play() throws Exception {
+        js("$('close-options').click()");
+        waitFor(5000, () -> yes("$('setup').hidden && !$('start').disabled"));
+        js("$('start').click()");
+    }
+
+    private void closeResults() throws Exception {
+        js("d.querySelector('#done [data-do=back]').click()");
+        waitFor(5000, () -> yes("$('done').hidden && !history.state?.crossPlaying"));
+        openSettings();
+    }
+
     private void guided(Bundle result) throws Exception {
         stage = "load the ten reference trials";
         waitFor(35000, () -> yes("document.readyState==='complete' && window.WorldsLive?.native"
-                + " && window.Physics && $('n')?.options.length===20"));
+                + " && window.Physics && window.Subjects && $('n')?.options.length===20"));
+        require(yes("$('setup').hidden && $('playing').hidden && $('done').hidden"
+                + " && ['subject-button','customise-button','start'].every(id=>$(id).getClientRects().length)"),
+                "Unexpected launch screen");
+        stage = "open subjects and return with Android Back";
+        js("$('subject-button').click();"
+                + "for(const key of ['maths','chemistry','biology','physics'])"
+                + " if(!d.querySelector('[data-subject='+key+']')?.getClientRects().length)throw Error(key)");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        waitFor(5000, () -> yes("!document.hidden && $('subjects').hidden"));
+        js("$('subject-button').click();d.querySelector('[data-subject=physics]').click()");
+        stage = "configure a guided round in Customise";
+        openSettings();
         js("check('guided'); set('voice','recorded'); set('interval',0);"
-                + "set('premise-rate',1.4); $('start').click()");
+                + "set('premise-rate',1.4)");
+        play();
         stage = "screen-off physics narration";
         waitFor(20000, () -> running() && yes("$('trial').innerText.includes('Laser H')"));
+        require(yes("$('setup').hidden && $('start').dataset.do==='pause'"
+                + " && $('start').getBoundingClientRect().bottom<=$('trial').getBoundingClientRect().top"),
+                "Missing pause control above premise");
         result.putLong("guidedLockedFrames", lockedRun(20));
         waitFor(9000, () -> yes("!document.hidden && d.querySelector('#trial [data-do=end]')"));
         js("d.querySelector('#trial [data-do=end]').click()");
         waitFor(5000, () -> yes("!$('done').hidden") && !running());
         js("const log=JSON.parse(localStorage.getItem('poi.a-levels.relational.v1')).log[0];"
                 + "if(log.n!==1 || log.total<2 || log.stereo || log.trialsPerRound!==10)"
-                + " throw Error('Invalid physics history');"
-                + "d.querySelector('#done [data-do=back]').click()");
-        waitFor(5000, () -> yes("!$('setup').hidden && !history.state?.crossPlaying"));
+                + " throw Error('Invalid physics history')");
+        closeResults();
         js("set('premise-rate',1); $('guided').click();"
                 + "if($('n').disabled || $('stereo').disabled) throw Error('Standard options lost')");
         result.putString("guided", "PASS");
@@ -126,8 +159,8 @@ public final class Smoke extends Instrumentation {
         waitFor(17000, () -> yes("!$('palace-options').disabled && $('pal-trios').options.length>0"));
         js("check('pal-listening'); check('pal-stereo'); set('pal-trios',1); set('pal-seconds',2);"
                 + "if(+$('premise-rate').value!==0.65) throw Error('Premise speed reset');"
-                + "if(!$('options').checkValidity() || $('start').disabled) throw Error('Invalid settings');"
-                + "$('start').click()");
+                + "if(!$('options').checkValidity()) throw Error('Invalid settings')");
+        play();
         checkSpeechDuration(result);
         stage = "music first, then A-Levels";
         require(playerFrames() > first + HZ, "A-Levels interrupted the music player");
@@ -146,12 +179,18 @@ public final class Smoke extends Instrumentation {
         require(playerFrames() > second + 290 * HZ, "Player stopped while locked");
         result.putString("musicLocked", "PASS");
         stage = "A-Levels pause";
-        waitFor(10000, () -> yes("!document.hidden && d.querySelector('#trial [data-do=pause]')"));
-        js("d.querySelector('#trial [data-do=pause]').click()");
-        waitFor(5000, () -> !running() && yes("d.querySelector('#trial [data-do=pause]').innerText==='Resume'"));
+        waitFor(10000, () -> yes("!document.hidden && $('start').dataset.do==='pause'"));
+        js("$('start').click()");
+        waitFor(5000, () -> !running() && yes("$('start').textContent.trim()==='Resume'"));
         long paused = frames();
         SystemClock.sleep(1100);
         require(!running() && frames() == paused, "Playback advanced while paused");
+        stage = "return to a paused premise with Android Back";
+        openSettings();
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        waitFor(5000, () -> yes("$('setup').hidden && !$('playing').hidden"
+                + " && $('play-label').textContent==='Resume'"));
+        require(!running() && frames() == paused, "Closing Customise resumed playback");
         stage = "A-Levels results";
         js("d.querySelector('#trial [data-do=end]').click()");
         waitFor(5000, () -> yes("!$('done').hidden") && !running());
@@ -160,8 +199,7 @@ public final class Smoke extends Instrumentation {
                 + " || log.seconds<300 || !(log.numbers?.heard>=55)) throw Error($('done').innerText.slice(0,300));"
                 + "return log.rounds+' palaces, '+log.total+' trials, '+log.numbers.heard+' number trials'");
         result.putString("summary", summary);
-        js("d.querySelector('#done [data-do=back]').click()");
-        waitFor(5000, () -> yes("!$('setup').hidden && !history.state?.crossPlaying"));
+        closeResults();
         require(yes("$('stereo').checked && +$('premise-rate').value===0.65"),
                 "Returning to setup lost the headphone speed");
     }

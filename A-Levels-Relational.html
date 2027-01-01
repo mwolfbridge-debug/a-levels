@@ -501,12 +501,24 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 #setup .setting .stack>*{min-width:0}
 #app #setup .setting .stack p{margin-block:0}
 #app #setup #how[open]{padding-bottom:18px}
-#app #setup :is(input,select,summary,button){scroll-margin-top:160px}
+#app #setup :is(input,select,summary,button,a){scroll-margin-block:165px calc(88px + env(safe-area-inset-bottom))}
+#app[data-view=setup]{padding-bottom:0}
+#opening{text-align:center}
+#setup .settings-actions{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;position:sticky;bottom:0;z-index:4;background:#0b1827;border-top:1px solid #334b5a;box-shadow:0 -12px 22px -12px #050c18;margin-top:18px;padding:11px 0 max(12px,env(safe-area-inset-bottom))}
+#app #setup .settings-actions button{font-size:15px;line-height:1.2;min-height:48px;padding:10px 6px;scroll-margin:0}
+#app #setup #close-options{display:flex;align-items:center;justify-content:center;gap:7px;background:#8de5e3;border-color:#9eeded;color:#071d26}
+#app #setup #close-options:hover{background:#adf3ed}
+#close-options svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#app #setup #expand-options{background:#122534;color:#cce8ec;border-color:#385162}
+#app #setup #expand-options:hover{border-color:var(--accent)}
+#app #setup #practice-options>.stack{gap:12px}
+#app #setup #practice-options .check-row{padding:11px 0 0}
+#toast{pointer-events:none;text-align:center}
+#app[data-view=setup]~#toast{bottom:calc(80px + env(safe-area-inset-bottom))}
 #app #setup .utilities{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin:18px 0 12px}
 #setup .back-link{font-size:13px;padding:8px}
 #setup .downloads{margin-left:auto}
 #setup .download-panel{top:auto;bottom:calc(100% + 9px);width:min(326px,89vw);max-height:60svh;z-index:9}
-#setup #close-options{margin-top:12px}
 #app #setup #open-training{background:#172d43;margin:2px 0 0;border:1px solid #476279;padding:14px}
 #app #setup #open-training strong{font-size:16px}
 #app #setup #open-training small{font-size:13px}
@@ -544,6 +556,10 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 }
 @media(max-height:540px){
   #app:not([data-view=home]) #launch{position:relative}
+  #app[data-view=setup] #launch .identity{display:none}
+  #app[data-view=setup] #launch{padding:6px 0 10px}
+  #app[data-view=setup] .selection{margin:4px 0 7px}
+  #app #setup :is(input,select,summary,button,a){scroll-margin-top:12px}
   #app[data-view=home]{padding-block:15px}
   #app[data-view=home] .compass{height:44px;margin-bottom:6px}
   #app[data-view=home] .selection{margin:7px 0 15px}
@@ -551,6 +567,40 @@ body.cross:has(#app[data-view=home]){background:radial-gradient(ellipse 820px 56
 }
 
 pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+  <script>
+    // Remember the first tap even if the controller hasn't arrived yet.
+    // Never present uninitialised controls as editable settings.
+    (() => {
+      function requestPanel(event) {
+        const button = event.target.closest('button[aria-controls="setup"],button[aria-controls="subjects"]');
+        const app = document.getElementById('app');
+        if (!button || !app || !app.hasAttribute('data-loading')) return;
+        const panel = button.getAttribute('aria-controls');
+        const view = app.dataset.view === panel ? 'home' : panel;
+        app.dataset.view = view;
+        for (const item of document.querySelectorAll('#primary [aria-controls]')) {
+          item.setAttribute('aria-expanded', String(item.getAttribute('aria-controls') === view));
+        }
+        const status = document.getElementById('opening');
+        if (status && !status.dataset.failed) {
+          status.hidden = view === 'home';
+          status.textContent = view === 'subjects' ? 'Loading subjects…' : 'Loading settings…';
+        }
+      }
+      document.addEventListener('click', requestPanel);
+      document.addEventListener('DOMContentLoaded', () => {
+        const app = document.getElementById('app');
+        if (!app.hasAttribute('data-loading')) {
+          document.removeEventListener('click', requestPanel);
+          return;
+        }
+        const status = document.getElementById('opening');
+        status.hidden = false;
+        status.dataset.failed = 'true';
+        status.textContent = 'The game could not load. Reload the page to try again.';
+      }, {once:true});
+    })();
+  </script>
   <style>
     #open-training{display:flex;align-items:center;gap:15px;margin:0 0 22px;padding:15px 20px;border:1px solid #4385b9;border-radius:16px;color:white;background:linear-gradient(110deg,#103e6a,#155c92 62%,#1876b0);box-shadow:inset 0 1px #ffffff14}
     #open-training:hover{border-color:#92d8ff;text-decoration:none;filter:brightness(1.09)}
@@ -568,7 +618,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
   
 </head>
 <body class="cross">
-<main id="app" data-view="home">
+<main id="app" data-view="home" data-loading>
   <noscript>Enable JavaScript to play A-Levels Relational.</noscript>
   <header id="launch">
     <div class="identity">
@@ -601,6 +651,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
       </button>
     </nav>
   </header>
+  <p id="opening" class="panel-message" role="status" hidden></p>
   <section id="subjects" aria-label="Subject" hidden>
     <p class="panel-message" id="subject-message" hidden>Choosing another subject ends the current session.</p>
     <div class="subject-grid">
@@ -621,15 +672,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
   <section id="setup" aria-label="Customise" hidden>
     <p class="panel-message" id="edit-message" role="status" hidden></p>
     <form id="options" novalidate>
-      <details class="setting" id="practice-options">
+      <details class="setting" id="practice-options" open>
         <summary>N-back & premises</summary>
         <div class="stack">
-      <label class="check-row" id="guided-option" for="guided">
-        <span><strong>Original ten trials</strong>
-          <small id="round-mode">Leave off for fresh premises. Turn on to replay the original 1-back sequence.</small>
-        </span>
-        <input id="guided" type="checkbox" aria-controls="pattern-options">
-      </label>
       <div class="grid3" id="pattern-options">
         <div class="field"><label for="n">N-back level</label><select id="n"></select></div>
         <div class="field" id="count-option"><label for="count">Premises per trial</label><select id="count"></select></div>
@@ -640,6 +685,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         <div class="field"><label for="probability">Whole-trial match (%)</label><input type="number" id="probability" step="any" min="0" max="100" required inputmode="decimal"></div>
       <p class="small" id="rule"></p>
       <label class="check-row" for="carry"><span>Carry N-back across rounds<small>Leave off for a fresh warm-up each round. Imagi Loci never counts as a trial.</small></span><input id="carry" type="checkbox"></label>
+      <label class="check-row" id="guided-option" for="guided">
+        <span><strong>Original ten trials</strong>
+          <small id="round-mode">Leave off for fresh premises. Turn on to replay the original 1-back sequence.</small>
+        </span>
+        <input id="guided" type="checkbox" aria-controls="pattern-options">
+      </label>
         </div>
       </details>
       <details class="setting" id="time-options">
@@ -1177,7 +1228,13 @@ Creative Commons Notice
 
      Creative Commons may be contacted at http://creativecommons.org/</pre></details>
 </details>
-    <button id="close-options" type="button" class="full">Done</button>
+    <div class="settings-actions">
+      <button id="expand-options" type="button" aria-controls="practice-options time-options audio-options world-options numbers-options">Expand all</button>
+      <button id="close-options" type="button" class="primary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+        Done
+      </button>
+    </div>
   </section>
   <section id="playing" aria-label="Current round" hidden>
     <div id="trial"></div>
@@ -1602,7 +1659,7 @@ function planRound(config,history=[],rng=Math.random){
   function ensure(index){
     if(index<0||index>=size)return;
     while(entries.length<=index){
-      const target=memory.at(-n);
+      const target=memory[memory.length-n];
       const trial=trialOf(guided?[original[entries.length]]:draw(target),config,rng);
       trial.subject=subject;
       trial.guided=!!guided;
@@ -2395,6 +2452,29 @@ globalThis.PHYSICS_VOICES=[{"A":"AAEBEAAREAEBERAZA5ChMBmZEwmjGTqTGZO5IxuVmTAREgI
   if (root) root.__relationalSpeech = api;
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   const LETTERS=Object.freeze([...'ABCDEFGHIJKLMNOPQRSTUVWXYZΩ']);
+  const owns=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
+  // Let the game and all text controls run while the recordings download.
+  // The packaged HTML and Android editions already have the voices in memory.
+  let loadingVoices;
+  function waitForVoices(){
+    if(globalThis.PHYSICS_VOICES)return;
+    if(loadingVoices)return loadingVoices;
+    const script=globalThis.document?.getElementById('voice-bank');
+    if(!script||script.dataset.failed)throw Error('The voice download failed.');
+    loadingVoices=new Promise((resolve,reject)=>{
+      const timer=setTimeout(finish,45000);
+      function finish(){
+        clearTimeout(timer);
+        script.removeEventListener('load',finish);
+        script.removeEventListener('error',finish);
+        if(globalThis.PHYSICS_VOICES)resolve();
+        else reject(Error('The voice download did not finish.'));
+      }
+      script.addEventListener('load',finish);
+      script.addEventListener('error',finish);
+    }).finally(()=>{loadingVoices=null});
+    return loadingVoices;
+  }
   const files = new Map();
   const unpack = encoded => {
     const binary = atob(encoded), result = new Uint8Array(binary.length);
@@ -2669,7 +2749,7 @@ globalThis.PHYSICS_VOICES=[{"A":"AAEBEAAREAEBERAZA5ChMBmZEwmjGTqTGZO5IxuVmTAREgI
       let n=Math.min(6,words.length-i), key;
       for(;n>0;n--){
         key=words.slice(i,i+n).join(' ');
-        if(Object.hasOwn(bank,key))break;
+        if(owns(bank,key))break;
       }
       if(!n)throw Error('Missing Physics recording: '+symbol);
       ids.push(lane+':'+key);
@@ -2705,9 +2785,9 @@ globalThis.PHYSICS_VOICES=[{"A":"AAEBEAAREAEBERAZA5ChMBmZEwmjGTqTGZO5IxuVmTAREgI
   async function buildTrialSequence(trial, settings = {}, decoderContext) {
     const statements=trial?.premises;
     if (!Array.isArray(statements)||!statements.length||statements.length>3)throw Error('A trial needs one to three premises.');
-    const config = normaliseSettings(settings), hasPrefixes = Object.hasOwn(trial, 'numberPrefixes'), hasSuffixes = Object.hasOwn(trial, 'numberSuffixes');
+    const config = normaliseSettings(settings), hasPrefixes = owns(trial, 'numberPrefixes'), hasSuffixes = owns(trial, 'numberSuffixes');
     for (const [field, label] of [['numberPrefixes', 'prefixes'], ['numberSuffixes', 'suffixes']]) {
-      if (Object.hasOwn(trial, field) && (!Array.isArray(trial[field]) || trial[field].length !== statements.length ||
+      if (owns(trial, field) && (!Array.isArray(trial[field]) || trial[field].length !== statements.length ||
         !Array.from(trial[field]).every(digit => Number.isInteger(digit) && digit >= 1 && digit <= 9))) throw new Error(`Number ${label} must contain one digit from 1 to 9 for each premise.`);
     }
     const parts = [];
@@ -2883,6 +2963,7 @@ globalThis.PHYSICS_VOICES=[{"A":"AAEBEAAREAEBERAZA5ChMBmZEwmjGTqTGZO5IxuVmTAREgI
     return tracks[0].premises.map((_,i)=>tracks.map((track,lane)=>phraseKeys(track.premises[i],lane)));
   }
   async function castRows(trial,config,hz,warm=false,words=null){
+    if(!globalThis.PHYSICS_VOICES)await waitForVoices();
     const rows=keysFor(trial),packed={};
     for(const id of words||rows.flat(2)){
       packed[id]=id[1]===':'&&/[.,]/.test(id[2])?'':globalThis.PHYSICS_VOICES[id[0]][id.slice(2)];
@@ -3155,6 +3236,7 @@ globalThis.PHYSICS_VOICES=[{"A":"AAEBEAAREAEBERAZA5ChMBmZEwmjGTqTGZO5IxuVmTAREgI
       return cache(key,clip.samples,clip.sampleRate);
     }
     async function trial(t){
+      if(!globalThis.PHYSICS_VOICES)await waitForVoices();
       await ready;ensureOpen();
       t=asTracks(t);
       const parts=[],stereo=!!t.tracks;
@@ -3924,6 +4006,18 @@ const subjects={
   chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
 };
 let subject='physics',view='home',demoSubject;
+const hasSubject=name=>Object.prototype.hasOwnProperty.call(subjects,name);
+const groups=Array.from($('options').querySelectorAll('details.setting:not(#how)'));
+function updateExpansion(){
+  $('expand-options').textContent=groups.every(group=>group.open)?'Collapse all':'Expand all';
+}
+for(const group of groups)group.addEventListener('toggle',updateExpansion);
+$('expand-options').onclick=()=>{
+  const expand=!groups.every(group=>group.open);
+  for(const group of groups)group.open=expand;
+  updateExpansion();
+  window.scrollTo(0,0);
+};
 function sessionKey(s){
   // Volume and tempo are the two changes we can apply to a running session.
   const {volume,premiseRate,...fixed}=s;
@@ -3970,13 +4064,16 @@ function showPanel(next){
   if(run&&!run.paused)pause();
   if(previewing)silence();
   if(view==='setup')save();
-  if(!closing&&next==='setup'){
-    historyView();refresh();
-  }
   showScreen(closing?(run?'playing':$('done').hasChildNodes()?'done':'home'):next);
+  if(!closing&&next==='setup'){
+    $('practice-options').open=true;
+    updateExpansion();
+    refresh();
+    historyView();
+  }
 }
 function chooseSubject(chosen){
-  if(!Object.hasOwn(subjects,chosen))return;
+  if(!hasSubject(chosen))return;
   if(chosen!==subject){
     if(run)end(true);
     $('done').replaceChildren();
@@ -3987,14 +4084,29 @@ function chooseSubject(chosen){
   showScreen(run?'playing':'home');
   $('subject-button').focus({preventScroll:true});
 }
+function validOptions(){
+  const bad=$('options').querySelector(':invalid:not(fieldset)');
+  if(!bad)return true;
+  if(view!=='setup')showScreen('setup');
+  for(let el=bad.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+  bad.scrollIntoView({block:'center'});
+  bad.reportValidity();
+  return false;
+}
+function finishOptions(){
+  if(view!=='setup'||!validOptions())return;
+  if(previewing)silence();
+  const saved=save();
+  // Closing the editor must never start playback or advance a paused trial.
+  if(!run)$('done').replaceChildren();
+  else render();
+  showScreen(run?'playing':'home');
+  $('start').focus({preventScroll:true});
+  if(saved)notice('Settings saved');
+}
 function playOrPause(flow=false){
   if(run&&!run.paused){pause();return}
-  const bad=$('options').querySelector(':invalid:not(fieldset)');
-  if(bad){
-    showScreen('setup');
-    for(let el=bad.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
-    bad.reportValidity();return;
-  }
+  if(!validOptions())return;
   const s=settings();
   if(s.palaceNumbers&&(!s.numbers||s.numbers.stereo&&!numberKit.audio.trioAvailable(numberKit.data))){
     showScreen('setup');$('numbers-options').open=true;refreshNumbers();
@@ -4010,12 +4122,11 @@ function playOrPause(flow=false){
 }
 $('subject-button').onclick=()=>showPanel('subjects');
 $('customise-button').onclick=()=>showPanel('setup');
-$('close-options').onclick=()=>{showPanel('setup');$('customise-button').focus({preventScroll:true})};
+$('close-options').onclick=finishOptions;
 $('subjects').onclick=e=>{
   const b=e.target.closest('button[data-subject]');
   if(b)chooseSubject(b.dataset.subject);
 };
-$('start').disabled=false;
 function choose(id,values,label){
   $(id).replaceChildren(...values.map(v=>new Option(label(v),v)));
 }
@@ -4175,7 +4286,7 @@ function restore(){
   let stored={};
   try{stored=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
   const p=stored.settings||{};
-  subject=Object.hasOwn(subjects,p.subject)?p.subject:'physics';
+  subject=hasSubject(p.subject)?p.subject:'physics';
   palacePrefs=p.numbers||null;
   log=Array.isArray(stored.log)?stored.log:[];
   for(const [id,fallback] of Object.entries(defaults)){
@@ -4238,7 +4349,17 @@ function warmFirst(){
 function saveSoon(){
   clearTimeout(saveTimer);saveTimer=setTimeout(save,220);
 }
+let noticeTimer;
+function notice(text,ms=1600){
+  const box=$('toast');
+  clearTimeout(noticeTimer);
+  box.textContent=text;
+  box.classList.add('visible');
+  noticeTimer=setTimeout(()=>box.classList.remove('visible'),ms);
+}
 function save(){clearTimeout(saveTimer);
+  // An unfinished number should never overwrite a previously valid choice.
+  if($('options').querySelector(':invalid:not(fieldset)'))return false;
   // An omitted count follows N. An explicit count stays fixed across level changes.
   const prefs=settings();
   prefs.guided=$('guided').checked;
@@ -4250,8 +4371,8 @@ function save(){clearTimeout(saveTimer);
   prefs.voice=$('voice').value;
   if(numberKit)palacePrefs=readNumbers();
   if(palacePrefs)prefs.numbers=palacePrefs;
-  try{localStorage.setItem(storeKey,JSON.stringify({settings:prefs,log,lastVolume}))}
-  catch{$('toast').textContent='This browser could not save your settings or history.';$('toast').classList.add('visible')}
+  try{localStorage.setItem(storeKey,JSON.stringify({settings:prefs,log,lastVolume}));return true}
+  catch{notice('Settings apply to this page. Your browser could not save them for later.',5000);return false}
 }
 function showTempo(s){
   const value=s.premiseRate, unavailable=s.voice==='off'||view!=='setup'&&(run?.phase==='guide'||run?.phase==='loci');
@@ -5500,7 +5621,7 @@ $('restore').onclick=()=>{
   for(const l of game.LETTERS)$('key-'+l).value=game.letterKey[l];
   silence();save();
 };
-$('options').onsubmit=e=>{e.preventDefault();playOrPause()};
+$('options').onsubmit=e=>{e.preventDefault();finishOptions()};
 $('app').addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!b||b.disabled)return;
@@ -5581,7 +5702,12 @@ window.addEventListener('pageshow',resumeView);
 window.addEventListener('popstate',()=>{if(run||!$('done').hidden)setup()});
 window.addEventListener('pagehide',()=>{if(run)setup();else silence();clearTimeout(warmTimer);save()});
 $('history').addEventListener('toggle',historyView);
+const initialScreen=$('app').dataset.view;
 restore();setup();
+if(initialScreen==='subjects'||initialScreen==='setup')showPanel(initialScreen);
+$('opening').hidden=true;
+$('app').removeAttribute('data-loading');
+$('start').disabled=false;
 
 // Sentience owns a separate document, audio player, keyboard handlers and
 // score. Create it only on entry and tear it down on every route out.

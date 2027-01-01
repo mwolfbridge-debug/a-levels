@@ -278,7 +278,7 @@ def master(pcm):
     clip = np.asarray(pcm, dtype=float)
     # Remove subsonic drift before finding the actual speech boundaries.
     width = HZ//50
-    trend = np.cumsum(np.pad(clip,(width//2+1,width//2),mode='edge'))
+    trend = np.cumsum(np.pad(clip,(width//2,width//2),mode='edge'))
     clip -= (trend[width:]-trend[:-width])/width
     peak = np.max(np.abs(clip))
     # Preserve quiet fricatives. Smooth residual DC and gently taper the

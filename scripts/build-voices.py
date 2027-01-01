@@ -297,7 +297,11 @@ def clear_speech(samples):
             b0, b1, b2 = 1+alpha*amp, -2*c, 1-alpha*amp
         return b0/a0, b1/a0, b2/a0, a1/a0, a2/a0
     x=np.asarray(samples,dtype=float)
-    x=x-np.mean(x)
+    # The synthesiser's quiet lead can have a different DC level from the
+    # whole sentence. Match the pre-roll to it so the high-pass starts at
+    # rest. If speech begins immediately, leave its onset intact.
+    lead = x[:hz//50]
+    x = x - (np.mean(lead) if np.std(lead)<.0005 else np.mean(x))
     # FFT evaluation of causal transfer function. Use at least 100 ms
     # of trailing zero padding to prevent wraparound.
     n=1 << (len(x)+hz//10-1).bit_length()
@@ -319,6 +323,11 @@ def master(pcm):
     # Preserve quiet fricatives. Smooth residual DC and gently taper the
     # outer four milliseconds, leaving natural gaps inside a phrase intact.
     active = np.flatnonzero(np.abs(clip)>max(.0006, peak*.008))
+    # Ignore a tiny filter transient only when a complete quiet interval
+    # separates it from speech. Keep soft /s/ and /f/ attached to the word.
+    if (len(clip)>HZ*.14 and np.max(np.abs(clip[:HZ//40]))<peak*.03
+            and np.max(np.abs(clip[HZ//40:HZ//10]))<peak*.005):
+        active = active[active >= HZ//10]
     if not len(active):
         raise ValueError("Silent recording")
     clip = clip[max(0,active[0]-HZ//90):active[-1]+1+HZ//65].copy()

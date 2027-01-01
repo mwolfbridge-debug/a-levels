@@ -17,6 +17,9 @@ test('Every clip decodes bit-for-bit to its mastered PCM16 samples',()=>{
       const bank=globalThis.PHYSICS_VOICES[lane];
       for(const name of Object.keys(bank).sort()){
         const samples=speech.unpackVoice(bank[name]);
+        // A soft transient before a long gap must not delay the start
+        // of each clip, particularly during slow three-way playback.
+        assert.ok(samples.subarray(0,2400).some(x=>Math.abs(x)>.012),'delayed onset: '+name);
         const pcm=Buffer.alloc(samples.length*2);
         for(let i=0;i<samples.length;i++)pcm.writeInt16LE(samples[i]*32768,i*2);
         hash.update(pcm);

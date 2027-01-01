@@ -54,7 +54,13 @@ test('Pitch-preserving narration renders non-silent PCM and respects speed and g
   const fast=await read(sample,1.8,.5);
   const slow=await read(sample,.25,.5);
   assert.equal(normal.markers.length,2);
-  assert.equal(fast.markers[1].start-fast.markers[0].end,.5);
+  // Check the exact number of silent frames, avoiding binary rounding of seconds.
+  for(const track of [fast,slow]){
+    const start=Math.round(track.markers[0].end*track.sampleRate);
+    const end=Math.round(track.markers[1].start*track.sampleRate);
+    assert.equal(end-start,track.sampleRate/2);
+    assert.ok(track.samples.subarray(start,end).every(x=>x===0));
+  }
   assert.ok(Math.abs((fast.duration-.5)*1.8-normal.duration)<.01);
   assert.ok(Math.abs((slow.duration-.5)*.25-normal.duration)<.01);
   const lessons=await Promise.all(Object.values(subjects).map(engine=>

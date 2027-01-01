@@ -244,7 +244,7 @@ class Reader:
         audio, durations = self.session.run(None, values)
         return audio.ravel(), durations.ravel()
 
-    def phrases(self, keys, separator=', '):
+    def phrases(self, keys, separator='... '):
         # Use only medial readings. Single-phoneme utterances can otherwise
         # pick up sounds at the start and end of an isolated synthesis pass.
         import numpy as np
@@ -252,26 +252,39 @@ class Reader:
         script = separator.join(prompts) + '.'
         pcm, times = self.say(script)
         edges = np.rint(np.cumsum(times) * (len(pcm)/times.sum())).astype(int)
+        # A single comma or full stop is often voiced without a break
+        # (e.g. five runs into the S of six). Ask for a deliberate pause
+        # between clips. Remove it after isolating both consonant tails.
         cuts, boundary = [], 0
+        retry = set()
         for part in prompts[:-1]:
             boundary += len(part)
             # The audio has a small DC offset. Measure AC energy over a
             # moving window to find a true breath between adjacent readings.
             start, end = edges[boundary], edges[boundary+len(separator)]
-            window = HZ//100
+            window = HZ//50
             candidates = np.arange(start-HZ//50, end+HZ//50-window, HZ//500)
             sigma = np.array([np.std(pcm[i:i+window]) for i in candidates])
-            if sigma.min() > .004 and separator==', ':
-                yield from self.phrases(keys, '. ')
-                return
-            quiet = candidates[sigma <= max(.0005, sigma.min()*1.25)]
+            if sigma.min() > .0015:
+                retry.update((len(cuts)-1, len(cuts)))
+            quiet = candidates[sigma <= max(.00035, sigma.min()*1.25)]
             cuts.append(int(quiet[len(quiet)//2]) + window//2)
             boundary += len(separator)
-        if any(stop-start < HZ*.085 for start,stop in zip(cuts,cuts[1:])) and separator==', ':
-            yield from self.phrases(keys, '. ')
-            return
+        for i, (start, stop) in enumerate(zip(cuts, cuts[1:])):
+            if stop-start < HZ*.115:
+                retry.add(i)
+        retry = sorted(i for i in retry if 0<=i<len(keys))
+        if retry and separator=='... ':
+            # Give just these readings a longer break and fresh context.
+            retry_keys = [keys[i] for i in retry]
+            replacement = dict(self.phrases(retry_keys, '... ... '))
+        else:
+            replacement = {}
+            if retry:
+                print('Review boundary', [keys[i] for i in retry])
         for key, start, stop in zip(keys, cuts[:-1], cuts[1:], strict=True):
-            yield key, pcm[start:stop]
+            yield key, replacement.get(key, pcm[start:stop])
+
 
 def master(pcm):
     import numpy as np

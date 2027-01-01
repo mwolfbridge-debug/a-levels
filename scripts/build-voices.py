@@ -346,6 +346,13 @@ def generate(lane, directory):
             put(key,raw)
         if offset%50 == 0:
             print(len(bank), 'of',len(keys),flush=True)
+    # In "starts", "stores", "spans" and similar words, the silent
+    # closure of /t/ or /p/ can be mistaken for the beginning of a word.
+    # Use an uninterrupted take including the entire initial /s/. Keep
+    # the rest of the batches together so their intonation is unchanged.
+    for key in short:
+        if key.startswith(('st', 'sp')):
+            put(key, voice.say(phonemes(key)+',')[0])
     if set(bank)!=set(keys):
         raise ValueError("Missing speech")
     (out/'readings.json').write_text(json.dumps(bank, sort_keys=True, separators=(',',':')))

@@ -23,7 +23,7 @@ const subjects={
   physics:{name:'Physics',tip:'Heat, stored energy and useful work account for the input.'},
   maths:{name:'Maths',tip:'Start every letter from the same small sector. Keep unmentioned dimensions unchanged. Area scales with radius squared times angle. Combine the named radius and angle when asked. Keep fresh sectors even after a mismatch.'},
   biology:{name:'Biology',tip:'Subtract carbon lost in respiration before splitting the remaining carbon between stores.'},
-  chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
+  chemistry:{name:'Chemistry',tip:'Compare each flask with one reference salt solution. Strength means concentration. Unmentioned properties stay at the reference value. Plus means mix the stated portions. Half a flask contributes half its volume and salt. Assume volumes add. Compare total solute divided by total volume. Reuse the original flasks even after a mismatch.'}
 };
 let subject='physics',view='home',demoSubject;
 // The site publishes these modules separately. Level 1 and offline play

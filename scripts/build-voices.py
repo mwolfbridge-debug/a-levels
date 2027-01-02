@@ -31,6 +31,13 @@ for label, phones in list(WORDS.items()):
 
 LEXICON = """
 a ə
+compare kəmpˈɛə
+concentration kɒnsəntɹˈAʃən
+has hˈæz
+double dˈʌbəl
+triple tɹˈɪpəl
+at æt
+strength stɹˈɛŋθ
 radius ɹˈAdiəs
 angle ˈæŋɡəl
 doubles dˈʌbəlz

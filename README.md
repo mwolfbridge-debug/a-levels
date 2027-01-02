@@ -1,10 +1,10 @@
 # A-Levels Relational
 
-The start screen has three buttons. **Subject** chooses Physics (energy), Maths (sectors and area), Biology (carbon allocation in seedlings) or Chemistry (salt mass in solution). **Customise** groups practice, timing, sound, letter worlds, numbers, Imagi Loci, help, history and downloads. **Play** shows the current premise below the same buttons and switches to Pause or Resume.
+The start screen has three buttons. **Subject** chooses Physics (energy), Maths (sectors and area), Biology (carbon allocation in seedlings) or Chemistry (concentration after mixing). **Customise** groups practice, timing, sound, letter worlds, numbers, Imagi Loci, help, history and downloads. **Play** shows the current premise below the same buttons and switches to Pause or Resume.
 
 Opening either panel pauses the current session. Speed and volume can change without losing the current trial. Changing the subject ends the session and clears the N-back chain. Other changes apply when Play starts a fresh session. The chosen subject persists locally. Select **Done** to save your settings and close the menu. Use **Expand all** to see every group of controls together. Each topic has an introductory Level 1 exercise, with no official exam-board or UCAT difficulty rating.
 
-Start with a ten-trial 1-back round. For each comparison, picture the transfer and decide mentally whether both descriptions can hold. Review the energy balance during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed in Physics under Customise → N-back & premises. Practice generates new transfers.
+Start with a ten-trial 1-back round. For each comparison, picture the relationships and decide mentally whether both descriptions can hold. Review the reasoning during Imagi Loci or after ending the session. The original ten-trial sequence can be replayed in Physics under Customise → N-back & premises. Practice generates fresh premises.
 
 ## Online Physics levels
 
@@ -14,9 +14,9 @@ Level 1 remains local in `physics.js`. Later topics come from [A-levels-physics-
 
 ## Controls and logic
 
-- N sets memory distance, from 1 through 20. Shared letters independently set how many device identities must be integrated. Even a single device carries two quantities.
+- N sets memory distance, from 1 through 20. Shared letters independently set how many letter identities must be integrated. Even a single letter carries two quantities.
 - One to three premises can be presented per trial. Each depends on the same position N trials back. A non-match changes one position. The chosen probability applies to the entire trial. In headphones, the three voices deliver parts of one premise simultaneously.
-- Each new premise defines a physically valid local split for future trials, even if it conflicts with its predecessor. A new comparison never inherits the verdict for an older pair.
+- Each new premise defines a valid local reference for future trials, even if it conflicts with its predecessor. A new comparison never inherits the verdict for an older pair.
 - The generator shuffles blocks of nine outgoing relationships, with two single-device, five double-device and two triple-device links. In a full three-premise comparison the last available device can be Ω to avoid a 27th identity colliding with A–Z.
 - The settings and the last ten rows of the most recent twenty sessions stay in this browser. History export uses JSON. Sentience number training and the optional additional digits use separate streams.
 
@@ -27,7 +27,8 @@ Serve this directory with `python3 -m http.server 8198 --bind 127.0.0.1`. Open `
 The interface, Imagi Loci, Sentience, shared player and native transport derive from the same owner’s Cross-domain Worlds in dream-unity/Philosophy-of-intelligence at revision 473f32e04f2f932f31b6fbc002755a658079a039. Four subject generators replace the compass premises. The application uses its own storage keys, downloads and Android package.
 
 - `physics.js` draws positive energy splits and evaluates comparisons in integer arithmetic. The test suite independently parses their English.
-- `subjects.js` interprets the same arithmetic as sector area, carbon allocation or solute mass.
+- `subjects.js` uses separate generators for sector areas and solution concentrations. Biology uses the shared partition engine for carbon allocation.
+- In Chemistry compare flasks of the same soluble salt with a single reference. Strength means molar concentration. Unmentioned properties keep their reference values. Mix the indicated portions independently and assume volumes add. Half a flask contributes half its salt and volume. Each blend has concentration Σ(cV)/ΣV. Future trials use the original flasks. Every comparison permits the opposite verdict by exchanging previous flask identities. Review shows the amounts and volumes in relative units.
 - `guided.js` contains the original ten and their review calculations. `rounds.js` controls rolling history, world cues, probability and optional digits.
 - Emma narrates at 24 kHz. In headphones, Emma, Isabella and Alice read the three parts of each trial. Built-in readings and digit prompts are offline. Custom letter keys and optional device narration prefer a local British female voice where available.
 - The game stores mastered 24 kHz, 16-bit PCM using lossless Rice coding. Tests compare the decoded recordings against the original PCM checksums. The web player loads the two extra voices on demand. Offline editions include all three. The background browser stream uses 20 ms Opus packets at 80 kbps for mono or 144 kbps for stereo. Android mixes PCM directly. The mono volume boost reaches 2× at 200%, with peak protection. Stereo retains its existing headroom.

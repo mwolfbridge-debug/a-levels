@@ -31,6 +31,16 @@ for label, phones in list(WORDS.items()):
 
 LEXICON = """
 a ə
+radius ɹˈAdiəs
+angle ˈæŋɡəl
+doubles dˈʌbəlz
+increases ɪnkɹˈiːsɪz
+by bˈI
+start stˈɑːt
+each ˈiːʧ
+change ʧˈAnʤ
+same sˈAm
+small smˈɔːl
 accelerates ɐksˈɛləɹAts
 accelerating ɐksˈɛləɹAtɪŋ
 and ænd

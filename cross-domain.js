@@ -21,7 +21,7 @@ let lastVolume=80,log=[],run=null,clock=null,previewing=false;
 // The same three controls stay in place whether a panel or a trial is open.
 const subjects={
   physics:{name:'Physics',tip:'Heat, stored energy and useful work account for the input.'},
-  maths:{name:'Maths',tip:'The fraction of a turn covered by a sector gives its fraction of the disc’s area.'},
+  maths:{name:'Maths',tip:'Start every letter from the same small sector. Keep unmentioned dimensions unchanged. Area scales with radius squared times angle. Combine the named radius and angle when asked. Keep fresh sectors even after a mismatch.'},
   biology:{name:'Biology',tip:'Subtract carbon lost in respiration before splitting the remaining carbon between stores.'},
   chemistry:{name:'Chemistry',tip:'A fraction of a uniform solution contains the same fraction of the dissolved salt.'}
 };

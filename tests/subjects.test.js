@@ -17,12 +17,7 @@ function parseParts(subject,clauses,warm) {
   const fraction=ratios[factor==='half'?factor:factor+' of'];
   const share=body.includes('three to one')?3/4:body.includes('two to one')?2/3:1;
   let names;
-  if(subject==='maths'){
-    const shaded=body.includes(' shaded');
-    const first=body.match(shaded?/Disc ([A-ZΩ])/i:/sector ([A-ZΩ])/i)[1];
-    names=shaded?[first+'’s shaded area',first+'’s unshaded area']:
-      [first+'’s area',...labels(clauses.at(warm?2:1)).map(x=>x+'’s area')];
-  }else if(subject==='biology'){
+  if(subject==='biology'){
     const first=body.match(/seedling ([A-ZΩ])/i)[1];
     names=[first+'’s carbon loss',...labels(clauses.at(warm?2:1)).map(x=>x+'’s carbon store')];
   }else{
@@ -68,6 +63,10 @@ for(const [name,subject] of Object.entries(subjects)){
         const shared=labels(prior.text).filter(x=>row.letters.includes(x));
         assert.deepEqual(shared.sort(),row.shared.slice().sort());
         if(links!=='mixed')assert.equal(shared.length,links);
+        if(name==='maths'){
+          checkSectors(prior,row);
+          continue;
+        }
         const old=parseParts(name,prior.clauses,i-n<n);
         const error=residual(name,row.clauses,old);
         assert.equal(Math.abs(error)<1e-8,row.match,prior.text+' '+row.text);
@@ -92,4 +91,46 @@ for(const [name,subject] of Object.entries(subjects)){
     }
     for(const rate of [0,1])assert.ok(subject.generate({rate,count:100,rng}).slice(1).every(p=>p.match===Boolean(rate)));
   });
+}
+
+// Reconstruct both sectors and the decision directly from the spoken English.
+function readSectors(row){
+  const values={};
+  for(const sentence of row.text.split('. ')){
+    const m=sentence.match(/^(?:Sector )?([A-ZΩ]) (.+)/u);
+    if(!m)continue;
+    const id=m[1]; values[id+'r']=values[id+'a']=1;
+    for(const part of m[2].replace(/\.$/,'').split(' and ')){
+      const [,factor,axis]=part.match(/^(halves|increases|doubles) the (radius|angle)(?: by half)?$/);
+      values[id+axis[0]]={halves:.5,increases:1.5,doubles:2}[factor];
+    }
+  }
+  return values;
+}
+function checkSectors(prior,row){
+  const a=readSectors(prior),b=readSectors(row);
+  function difference(data){
+    const v={...data,...b};
+    const sides=row.clauses[2].slice('In area '.length,-1).split(' equals ').map(side=>
+      side.split(' plus ').reduce((sum,s)=>{
+        const [,double,r,t]=s.match(/^(twice )?([A-ZΩ])(?:’s radius with ([A-ZΩ])’s angle)?$/u);
+        return sum+(double?2:1)*v[r+'r']**2*v[(t||r)+'a'];
+      },0));
+    return sides[0]-sides[1];
+  }
+  const err=difference(a);
+  assert.equal(err===0,row.match);
+  for(const id of row.shared)for(const axis of ['r','a']){
+    const key=id+axis,base=difference({...a,[key]:0});
+    assert.notEqual(base,err);
+    const alt=row.match?2*a[key]:a[key]*(-base/(err-base))**(axis==='r'?.5:1);
+    assert.ok(alt>0);
+    assert.equal(Math.abs(difference({...a,[key]:alt}))<1e-9,!row.match);
+  }
+  const ids=Object.keys(a).filter(k=>k.endsWith('r')).map(k=>k[0]);
+  assert.ok(ids.some((x,i)=>ids.slice(i+1).some(y=>{
+    const v={...a};
+    for(const axis of ['r','a'])[v[x+axis],v[y+axis]]=[a[y+axis],a[x+axis]];
+    return (difference(v)===0)!==row.match;
+  })));
 }

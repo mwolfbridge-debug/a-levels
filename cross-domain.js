@@ -20,17 +20,18 @@ let customTrials=null;
 let lastVolume=80,log=[],run=null,clock=null,previewing=false;
 // The same three controls stay in place whether a panel or a trial is open.
 const subjects={
-  physics:{name:'Physics',tip:'Heat, stored energy and useful work account for the input.'},
-  maths:{name:'Maths',tip:'Start every letter from the same small sector. Keep unmentioned dimensions unchanged. Area scales with radius squared times angle. Combine the named radius and angle when asked. Keep fresh sectors even after a mismatch.'},
-  biology:{name:'Biology',tip:'Subtract carbon lost in respiration before splitting the remaining carbon between stores.'},
-  chemistry:{name:'Chemistry',tip:'Compare each flask with one reference salt solution. Strength means concentration. Unmentioned properties stay at the reference value. Plus means mix the stated portions. Half a flask contributes half its volume and salt. Assume volumes add. Compare total solute divided by total volume. Reuse the original flasks even after a mismatch.'}
+  physics:{name:'Physics',topic:'Conservation of energy',tip:'Heat, stored energy and useful work account for the input.'},
+  maths:{name:'Maths',topic:'Sector area',tip:'Start every letter from the same small sector. Keep unmentioned dimensions unchanged. Area scales with radius squared times angle. Combine the named radius and angle when asked. Keep fresh sectors even after a mismatch.'},
+  biology:{name:'Biology',topic:'Carbon allocation',tip:'Subtract carbon lost in respiration before splitting the remaining carbon between stores.'},
+  chemistry:{name:'Chemistry',topic:'Mixing solutions',tip:'Compare each flask with one reference salt solution. Strength means concentration. Unmentioned properties stay at the reference value. Plus means mix the stated portions. Half a flask contributes half its volume and salt. Assume volumes add. Compare total solute divided by total volume. Reuse the original flasks even after a mismatch.'}
 };
 let subject='physics',view='home',demoSubject;
 // The site publishes these modules separately. Level 1 and offline play
 // never wait for the catalogue. Only a selection imports executable code.
-const picker=$('physics-level'),levelStatus=$('level-status');
+const picker=$('physics-level'),levelLabel=$('level-label'),levelStatus=$('level-status');
 const onlineLevels=!window.PHYSICS_FILES&&/^https?:$/.test(window.location?.protocol);
 const levelsRoot='/a-levels-physics-levels/';
+let physicsExtras=[];
 let level=1,pack=null,restoreLevel=1,requestId=0,loadingLevel=0,catalogue,standardSound,topicVoice;
 function withLimit(promise){
   let timer;
@@ -57,33 +58,29 @@ function getCatalogue(){
   return catalogue;
 }
 function reflectLevel(){
-  if(subject==='physics')picker.value=String(level);
-  else{
-    if(!picker.querySelector('option[value=""]')){
-      const placeholder=new Option('Choose a Physics level','');
-      placeholder.disabled=true;
-      picker.prepend(placeholder);
-    }
-    picker.value='';
-  }
+  const {name,topic}=subjects[subject];
+  const extras=subject==='physics'?physicsExtras:[];
+  levelLabel.textContent=name+' level';
+  picker.replaceChildren(new Option('Level 1 · '+topic,'1'),
+    ...extras.map(row=>new Option('Level '+row.level+' · '+row.title,row.level)));
+  picker.value=String(level);
+  levelStatus.textContent=extras.length?'':onlineLevels?
+    'Level 1 is the only published '+name+' level.':
+    'Level 1 is the only '+name+' level available offline.';
 }
 async function showLevels(){
   reflectLevel();
-  if(!onlineLevels){
-    levelStatus.textContent='Additional Physics levels require the online game.';
-    return;
-  }
-  if(loadingLevel)return;
-  levelStatus.textContent='Checking for more levels…';
+  if(subject!=='physics'||!onlineLevels||loadingLevel)return;
+  const token=requestId;
+  const current=()=>token===requestId&&view==='subjects'&&subject==='physics';
+  levelStatus.textContent='Checking for more Physics levels…';
   try{
     const levels=await getCatalogue();
-    if(loadingLevel||view!=='subjects')return;
-    picker.replaceChildren(new Option('Level 1 · Conservation of energy','1'),
-      ...levels.map(row=>new Option('Level '+row.level+' · '+row.title,row.level)));
+    if(!current())return;
+    physicsExtras=levels;
     reflectLevel();
-    levelStatus.textContent=levels.length?'':'Level 1 is the only published Physics level.';
   }catch{
-    if(!loadingLevel)levelStatus.textContent='Additional levels unavailable. Reopen Subject to retry.';
+    if(current())levelStatus.textContent='Additional Physics levels unavailable. Reopen Subject to retry.';
   }
 }
 function cancelLevel(){
@@ -95,7 +92,8 @@ function cancelLevel(){
   $('opening').hidden=true;
 }
 async function loadLevel(id,restoring=false){
-  if(id===1){chooseSubject('physics',1);return}
+  if(id===1){chooseSubject(subject,1);return}
+  if(subject!=='physics'||!onlineLevels||!Number.isSafeInteger(id)||id<2){reflectLevel();return}
   const token=++requestId;
   loadingLevel=id;
   picker.disabled=true;
@@ -105,8 +103,10 @@ async function loadLevel(id,restoring=false){
   status.textContent='Loading Physics Level '+id+'…';
   let prepared;
   try{
-    const row=(await getCatalogue()).find(item=>item.level===id);
+    const levels=await getCatalogue();
     if(token!==requestId)return;
+    physicsExtras=levels;
+    const row=levels.find(item=>item.level===id);
     if(!row)throw Error('Level is no longer listed');
     // Both path components are validated positive integers, never arbitrary URLs.
     const module=await withLimit(import(levelsRoot+'levels/'+id+'/v'+row.revision+'.js'));
@@ -218,6 +218,7 @@ function chooseSubject(chosen,nextLevel=chosen===subject?level:1,nextPack=null,r
     subject=chosen;
     level=nextLevel;
     pack=nextPack;
+    reflectLevel();
     game.setPhysics(pack);
     setTopicSound();
     warm=null;
@@ -1880,7 +1881,7 @@ window.addEventListener('popstate',()=>{if(run||!$('done').hidden)setup()});
 window.addEventListener('pagehide',()=>{if(run)setup();else silence();clearTimeout(warmTimer);save()});
 $('history').addEventListener('toggle',historyView);
 const initialScreen=$('app').dataset.view;
-restore();setup();
+restore();reflectLevel();setup();
 if(initialScreen==='subjects'||initialScreen==='setup')showPanel(initialScreen);
 $('opening').hidden=true;
 $('app').removeAttribute('data-loading');

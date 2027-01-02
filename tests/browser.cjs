@@ -96,6 +96,29 @@ const original=require('../guided.js');
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('poi.a-levels.relational.v1')).log[0].level),2);
       await click('#start');assert.equal(await checkTrial(),original[0].text);
       await page.close();
+      // A slow Physics response must not replace a different subject's menu.
+      await launch(343,690);
+      let resolveCatalogue;
+      const waiting=new Promise(resolve=>{resolveCatalogue=resolve});
+      await page.route('**/a-levels-physics-levels/catalogue.json',async route=>{
+        await waiting;
+        await route.fulfill({json:{schema:1,levels:[{level:2,title:'Physics only',revision:1}]}});
+      });
+      const requested=page.waitForRequest('**/a-levels-physics-levels/catalogue.json');
+      await click('#subject-button');await requested;
+      await click('[data-subject=maths]');await click('#subject-button');
+      const finished=page.waitForResponse('**/a-levels-physics-levels/catalogue.json');
+      resolveCatalogue();await (await finished).finished();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      assert.equal(await page.innerText('#level-label'),'Maths level');
+      assert.equal(await page.locator('#physics-level option').count(),1);
+      assert.doesNotMatch(await page.innerText('#physics-choice'),/Physics/);
+      await click('[data-subject=physics]');await click('#subject-button');
+      await page.waitForSelector('#physics-level option[value="2"]',{state:'attached'});
+      await click('[data-subject=chemistry]');await click('#subject-button');
+      assert.equal(await page.locator('#physics-level option').count(),1);
+      assert.doesNotMatch(await page.innerText('#physics-choice'),/Physics/);
+      await page.close();
       // Simulate the first tap before startup is complete. Keep the large
       // recordings on hold even longer, through settings changes and Play.
       page=await browser.newPage({viewport:{width:1024,height:551}});
@@ -232,7 +255,21 @@ const original=require('../guided.js');
       await click('[data-subject='+key+']');
       if(key==='biology')await page.reload();
       await home();
-      assert.equal((await page.innerText('#subject-name')).toLowerCase(),key);
+      const name=await page.innerText('#subject-name');
+      assert.equal(name.toLowerCase(),key);
+      await click('#subject-button');await fit();
+      const picker=page.getByRole('combobox',{name:name+' level',exact:true});
+      const topics={maths:'Sector area',biology:'Carbon allocation',chemistry:'Mixing solutions',physics:'Conservation of energy'};
+      assert.equal(await picker.inputValue(),'1');
+      assert.equal(await picker.locator('option:checked').textContent(),'Level 1 · '+topics[key]);
+      if(key!=='physics'){
+        assert.equal(await picker.locator('option').count(),1);
+        assert.ok((await page.innerText('#level-status')).includes(name));
+        assert.doesNotMatch(await page.innerText('#physics-choice'),/Physics|Conservation of energy/);
+      }
+      await picker.selectOption('1');
+      await home();
+      assert.equal(await page.innerText('#subject-name'),name);
       await click('#start');assert.match(await checkTrial(),words);
       await click('[data-do=advance]');await checkTrial();
       await page.waitForSelector('.trial-caption:has-text("Compare with trial 1.")');
